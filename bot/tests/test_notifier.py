@@ -259,3 +259,26 @@ async def test_django_payload_parity_and_retry_after(settings, mock_bot) -> None
     assert result["sent"] == 1
     assert result["failed"] == 0
     assert mock_bot.send_message.await_count == 2
+
+
+def test_format_order_created_and_status_with_pickup_window_and_payment() -> None:
+    payload = {
+        "order_code": "#YM-202",
+        "status": "received",
+        "customer_name": "Jasur",
+        "customer_phone": "+998901234567",
+        "pickup_date": "2026-12-27",
+        "pickup_start_time": "17:00",
+        "pickup_end_time": "18:00",
+        "payment_method": "cash",
+        "total": 45000,
+        "note": "Kesilgan non",
+        "items": [],
+    }
+    text, _markup = format_order_created(payload, lang="uz")
+    assert "2026-12-27 · 17:00–18:00" in text
+    assert "NAQD" in text
+    assert "Kesilgan non" in text
+
+    st_text = format_order_status_changed({**payload, "status": "ready"}, lang="uz")
+    assert "2026-12-27 · 17:00–18:00" in st_text

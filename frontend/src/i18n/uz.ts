@@ -430,7 +430,7 @@ export const uz = {
   nasiya: {
     title: 'Nasiya daftari',
     subtitle: 'Mijozlar qarzi, limit nazorati va to‘lovlar tarixi',
-    newAccount: 'Yangi mijoz',
+    newAccount: 'Qarzga olgan odamni kiritish',
     searchPlaceholder: 'Ism yoki telefon bo‘yicha qidirish...',
     filterAll: 'Barchasi',
     filterOverdue: 'Muddati o‘tgan',

@@ -24,6 +24,7 @@ def _make_online_order(product, slot):
 
 @pytest.mark.django_db
 def test_click_prepare_complete_signature_and_idempotency(api_client, settings, product_fefo, pickup_slot):
+    settings.ONLINE_PAYMENTS_ENABLED = True
     settings.CLICK_SECRET_KEY = "click-test-secret"
     settings.CLICK_SERVICE_ID = "12345"
     settings.CLICK_MERCHANT_ID = "999"
@@ -124,6 +125,7 @@ def test_click_prepare_complete_signature_and_idempotency(api_client, settings, 
 
 @pytest.mark.django_db
 def test_payme_jsonrpc_lifecycle(api_client, settings, product_fefo, pickup_slot):
+    settings.ONLINE_PAYMENTS_ENABLED = True
     settings.PAYME_MERCHANT_KEY = "payme-secret"
     settings.PAYME_MERCHANT_ID = "m123"
     order = _make_online_order(product_fefo, pickup_slot)  # 40,000 so'm -> 4,000,000 tiyin
@@ -178,6 +180,7 @@ def test_payme_jsonrpc_lifecycle(api_client, settings, product_fefo, pickup_slot
 
 @pytest.mark.django_db
 def test_sandbox_webhook_gate_and_signature(api_client, settings, product_fefo, pickup_slot):
+    settings.ONLINE_PAYMENTS_ENABLED = True
     order = _make_online_order(product_fefo, pickup_slot)
     payload = {"order_code": order.code, "external_id": "SBX-1", "amount": order.total}
     body = json.dumps(payload).encode("utf-8")

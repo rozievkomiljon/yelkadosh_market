@@ -38,6 +38,9 @@ import {
   formatNumberSpaces,
   formatSom,
   formatTimeOnly,
+  getLocalIsoDate,
+  getPaymentMethodLabel,
+  getPickupCountdown,
   getQuickDiscountPreview,
 } from '../lib/format';
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
@@ -47,6 +50,7 @@ import { FinancePnlPanel } from '../components/admin/FinancePnlPanel';
 
 type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
+type OrderQuickFilter = 'all' | 'today' | 'tomorrow' | 'ready' | 'cash' | 'nasiya';
 
 const KANBAN_COLUMNS: Array<{
   status: Exclude<OrderStatus, 'cancelled'>;
@@ -79,11 +83,17 @@ export const AdminPage: React.FC = () => {
   const [tab, setTab] = useState<AdminTab>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
   const [slotFilter, setSlotFilter] = useState('all');
+  const [quickFilter, setQuickFilter] = useState<OrderQuickFilter>('all');
   const [alertFilter, setAlertFilter] = useState<AlertFilter>('all');
   const [cancelOrder, setCancelOrder] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [discountItem, setDiscountItem] = useState<AlertItem | null>(null);
   const [discountReason, setDiscountReason] = useState(t.admin.quickDiscountDefaultReason);
+  const [handoverOrder, setHandoverOrder] = useState<Order | null>(null);
+  const [settlementMethod, setSettlementMethod] = useState<'cash' | 'card' | 'nasiya'>('cash');
+  const [handoverAccountId, setHandoverAccountId] = useState<string>('');
+  const [handoverPin, setHandoverPin] = useState('');
+  const [handoverNote, setHandoverNote] = useState('');
   const [transitioningCode, setTransitioningCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -123,25 +133,41 @@ export const AdminPage: React.FC = () => {
     enabled: isOwner && tab === 'dashboard',
   });
 
+  const { data: handoverAccounts = [] } = useQuery({
+    queryKey: ['handover-nasiya-accounts'],
+    queryFn: () => api.getNasiyaAccounts(),
+    enabled: isStaff && Boolean(handoverOrder) && settlementMethod === 'nasiya',
+  });
+
+  const selectedHandoverAccount =
+    handoverAccounts.find((a) => String(a.id) === handoverAccountId) || null;
+
   const transitionMutation = useMutation({
     mutationFn: ({
       code,
       targetStatus,
       reason,
+      settlement,
     }: {
       code: string;
       targetStatus: OrderStatus;
       reason?: string;
+      settlement?: { settlement_method: 'cash' | 'card' | 'nasiya'; credit_account_id?: number; owner_pin?: string };
     }) => {
       setTransitioningCode(code);
-      return api.transitionOrder(code, targetStatus, reason);
+      return api.transitionOrder(code, targetStatus, reason, settlement);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] });
+      void queryClient.invalidateQueries({ queryKey: ['nasiya-accounts'] });
+      void queryClient.invalidateQueries({ queryKey: ['nasiya-accounts-summary'] });
       setCancelOrder(null);
       setCancelReason('');
+      setHandoverOrder(null);
+      setHandoverPin('');
+      setHandoverNote('');
       showToast(t.admin.statusUpdated, 'success');
     },
     onError: (err) => showToast(err instanceof ApiError ? err.message : t.common.errorGeneric, 'error'),
@@ -177,11 +203,19 @@ export const AdminPage: React.FC = () => {
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
-    return orders.filter((order) => {
+    const todayIso = getLocalIsoDate(0);
+    const tomorrowIso = getLocalIsoDate(1);
+    const list = orders.filter((order) => {
       const slotLabel = order.pickup_slot
         ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
         : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru) || '';
       if (slotFilter !== 'all' && slotLabel !== slotFilter) return false;
+      const effDate = order.pickup_date || (order.created_at ? order.created_at.slice(0, 10) : '');
+      if (quickFilter === 'today' && effDate !== todayIso) return false;
+      if (quickFilter === 'tomorrow' && effDate !== tomorrowIso) return false;
+      if (quickFilter === 'ready' && order.status !== 'ready') return false;
+      if (quickFilter === 'cash' && order.payment_method !== 'cash' && order.payment_method !== 'pickup') return false;
+      if (quickFilter === 'nasiya' && order.payment_method !== 'nasiya') return false;
       if (!q) return true;
       return (
         order.code.toLowerCase().replace(/^#/, '').includes(q) ||
@@ -189,7 +223,16 @@ export const AdminPage: React.FC = () => {
         order.customer_phone.toLowerCase().includes(q)
       );
     });
-  }, [orders, searchQuery, slotFilter, pick]);
+    // Sort active bags by earliest upcoming pickup date + start time first
+    return [...list].sort((a, b) => {
+      const aDone = a.status === 'completed' || a.status === 'cancelled' ? 1 : 0;
+      const bDone = b.status === 'completed' || b.status === 'cancelled' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      const aKey = `${a.pickup_date || '9999-99-99'}T${a.pickup_start_time || '23:59'}`;
+      const bKey = `${b.pickup_date || '9999-99-99'}T${b.pickup_start_time || '23:59'}`;
+      return aKey.localeCompare(bKey);
+    });
+  }, [orders, searchQuery, slotFilter, quickFilter, pick]);
 
   const kanbanStats = useMemo(() => {
     const active = orders.filter((o) =>
@@ -441,6 +484,31 @@ export const AdminPage: React.FC = () => {
                 </div>
               )}
             </div>
+            <div className="flex flex-wrap gap-1.5 border-t border-brand-border pt-3">
+              {(
+                [
+                  ['all', locale === 'ru' ? 'Все' : 'Barchasi'],
+                  ['today', locale === 'ru' ? 'Сегодня' : 'Bugungi'],
+                  ['tomorrow', locale === 'ru' ? 'Завтра' : 'Ertagagi'],
+                  ['ready', locale === 'ru' ? 'Готовы' : 'Tayyor'],
+                  ['cash', locale === 'ru' ? 'Наличные' : 'Naqd'],
+                  ['nasiya', locale === 'ru' ? 'Насие' : 'Nasiya'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setQuickFilter(key)}
+                  className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold transition-colors ${
+                    quickFilter === key
+                      ? 'bg-brand-green text-white'
+                      : 'border border-brand-border bg-white text-brand-body hover:border-brand-green'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {ordersLoading ? (
@@ -561,16 +629,47 @@ export const AdminPage: React.FC = () => {
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span className="inline-flex items-center gap-1 font-medium text-emerald-800">
-                                  <Clock className="h-3.5 w-3.5" />
-                                  {slotLabel}
-                                </span>
-                                <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">
-                                  {order.payment_method === 'online'
-                                    ? t.cart.payOnline
-                                    : t.cart.payAtPickup}
-                                </span>
+                              <div className="space-y-1.5 rounded-lg border border-emerald-200/80 bg-brand-green-soft/50 px-2.5 py-2 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="inline-flex items-center gap-1 font-bold text-emerald-900 tabular-nums">
+                                    <Clock className="h-3.5 w-3.5 text-brand-green" />
+                                    {order.pickup_date ? `${order.pickup_date.slice(5)} · ` : ''}
+                                    {order.pickup_start_time && order.pickup_end_time
+                                      ? `${order.pickup_start_time}–${order.pickup_end_time}`
+                                      : slotLabel}
+                                  </span>
+                                  {(() => {
+                                    const pm = getPaymentMethodLabel(order.payment_method, locale);
+                                    return (
+                                      <Badge variant={pm.tone} className="px-2 py-0.5 text-[10px]">
+                                        {pm.short}
+                                      </Badge>
+                                    );
+                                  })()}
+                                </div>
+                                {col.status !== 'completed' &&
+                                  (() => {
+                                    const cd = getPickupCountdown(
+                                      order.pickup_date,
+                                      order.pickup_end_time,
+                                      locale,
+                                      nowMs,
+                                    );
+                                    if (!cd) return null;
+                                    return (
+                                      <span
+                                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                          cd.urgency === 'overdue'
+                                            ? 'bg-amber-200 text-amber-950'
+                                            : cd.urgency === 'warning'
+                                              ? 'bg-amber-100 text-amber-900'
+                                              : 'bg-white text-emerald-800'
+                                        }`}
+                                      >
+                                        {cd.label}
+                                      </span>
+                                    );
+                                  })()}
                               </div>
 
                               <ul className="space-y-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 text-xs text-slate-700">
@@ -608,12 +707,27 @@ export const AdminPage: React.FC = () => {
                                     fullWidth
                                     isLoading={isCardBusy}
                                     disabled={transitionMutation.isPending && !isCardBusy}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      if (col.nextStatus === 'completed') {
+                                        const defMethod =
+                                          order.payment_method === 'card' ||
+                                          order.payment_method === 'nasiya'
+                                            ? order.payment_method
+                                            : 'cash';
+                                        setSettlementMethod(defMethod);
+                                        setHandoverAccountId(
+                                          order.credit_account ? String(order.credit_account) : '',
+                                        );
+                                        setHandoverPin('');
+                                        setHandoverNote('');
+                                        setHandoverOrder(order);
+                                        return;
+                                      }
                                       transitionMutation.mutate({
                                         code: order.code,
                                         targetStatus: col.nextStatus!,
-                                      })
-                                    }
+                                      });
+                                    }}
                                   >
                                     {actionLabel(col.status)}
                                   </Button>
@@ -1099,6 +1213,136 @@ export const AdminPage: React.FC = () => {
             />
           </div>
         </div>
+      </Modal>
+
+      {/* Handover Settlement Modal (Naqd / Karta / Nasiya) */}
+      <Modal
+        open={Boolean(handoverOrder)}
+        onClose={() => setHandoverOrder(null)}
+        title={
+          handoverOrder
+            ? `${locale === 'ru' ? 'Выдача заказа' : 'Buyurtmani topshirish'} ${handoverOrder.code}`
+            : ''
+        }
+        footer={
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setHandoverOrder(null)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              disabled={
+                !handoverOrder ||
+                (settlementMethod === 'nasiya' && !handoverAccountId)
+              }
+              isLoading={transitionMutation.isPending}
+              onClick={() => {
+                if (!handoverOrder) return;
+                transitionMutation.mutate({
+                  code: handoverOrder.code,
+                  targetStatus: 'completed',
+                  reason: handoverNote.trim() || undefined,
+                  settlement: {
+                    settlement_method: settlementMethod,
+                    credit_account_id:
+                      settlementMethod === 'nasiya' && handoverAccountId
+                        ? Number(handoverAccountId)
+                        : undefined,
+                    owner_pin:
+                      settlementMethod === 'nasiya' && handoverPin.trim()
+                        ? handoverPin.trim()
+                        : undefined,
+                  },
+                });
+              }}
+            >
+              {locale === 'ru' ? 'Подтвердить выдачу' : 'Topshirishni tasdiqlash'}
+            </Button>
+          </div>
+        }
+      >
+        {handoverOrder && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-3 text-sm tabular-nums">
+              <p className="font-bold text-brand-ink">{handoverOrder.customer_name}</p>
+              <p className="text-xs text-slate-500">{handoverOrder.customer_phone}</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-brand-ink">
+                {formatSom(handoverOrder.total, locale)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['cash', locale === 'ru' ? 'Наличные' : 'Naqd oldim'],
+                  ['card', locale === 'ru' ? 'Карта' : 'Karta'],
+                  ['nasiya', locale === 'ru' ? 'Насие (долг)' : 'Nasiya (qarzga)'],
+                ] as const
+              ).map(([method, label]) => (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setSettlementMethod(method)}
+                  className={`min-h-[48px] rounded-xl border px-2 text-xs font-bold transition-all ${
+                    settlementMethod === method
+                      ? method === 'nasiya'
+                        ? 'border-brand-amber bg-brand-amber-soft text-amber-950 ring-1 ring-brand-amber'
+                        : 'border-brand-green bg-brand-green-soft text-emerald-900 ring-1 ring-brand-green'
+                      : 'border-brand-border bg-white text-brand-body hover:bg-slate-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {settlementMethod === 'nasiya' && (
+              <div className="space-y-2.5 rounded-xl border border-amber-200 bg-brand-amber-soft/60 p-3">
+                <label className="block text-xs font-semibold text-amber-950">
+                  {locale === 'ru' ? 'Выберите счёт должника' : 'Qarzdor mijozni tanlang'}
+                </label>
+                <select
+                  value={handoverAccountId}
+                  onChange={(e) => setHandoverAccountId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 text-sm"
+                >
+                  <option value="">—</option>
+                  {handoverAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.customer_name} ({acc.phone}) — Qarz: {formatSom(acc.balance, locale)} / Limit:{' '}
+                      {formatSom(acc.credit_limit, locale)}
+                    </option>
+                  ))}
+                </select>
+                {selectedHandoverAccount &&
+                  selectedHandoverAccount.balance + handoverOrder.total >
+                    selectedHandoverAccount.credit_limit && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold text-red-700">
+                        {locale === 'ru'
+                          ? 'Лимит превышен! Нужен PIN владельца.'
+                          : 'Limit oshmoqda! Egasi PIN kodi kerak.'}
+                      </p>
+                      <input
+                        type="password"
+                        placeholder={t.pos.ownerPinLabel}
+                        value={handoverPin}
+                        onChange={(e) => setHandoverPin(e.target.value)}
+                        className="min-h-[44px] w-full rounded-xl border border-red-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                  )}
+              </div>
+            )}
+
+            <input
+              type="text"
+              placeholder={locale === 'ru' ? 'Комментарий (необязательно)' : 'Izoh (ixtiyoriy)'}
+              value={handoverNote}
+              onChange={(e) => setHandoverNote(e.target.value)}
+              className="min-h-[44px] w-full rounded-xl border border-brand-border px-3 text-sm"
+            />
+          </div>
+        )}
       </Modal>
     </div>
   );

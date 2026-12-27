@@ -30,8 +30,9 @@ class PickupSlotSerializer(serializers.ModelSerializer):
 
     def _current(self, obj: PickupSlot) -> int:
         cache = self.context.setdefault("_slot_counts", {})
+        target_date = self.context.get("target_date")
         if obj.id not in cache:
-            cache[obj.id] = get_pickup_slot_current_orders(obj)
+            cache[obj.id] = get_pickup_slot_current_orders(obj, target_date=target_date)
         return cache[obj.id]
 
     def get_current_orders(self, obj: PickupSlot) -> int:
@@ -74,6 +75,10 @@ class OrderSerializer(serializers.ModelSerializer):
     status_label_ru = serializers.CharField(read_only=True)
     pickup_slot_label_uz = serializers.CharField(source="pickup_slot.label_uz", read_only=True)
     pickup_slot_label_ru = serializers.CharField(source="pickup_slot.label_ru", read_only=True)
+    pickup_start_time = serializers.SerializerMethodField()
+    pickup_end_time = serializers.SerializerMethodField()
+    pickup_date = serializers.SerializerMethodField()
+    is_express = serializers.BooleanField(source="pickup_slot.is_express", read_only=True)
     qr_payload = serializers.CharField(read_only=True)
     telegram_deep_link = serializers.CharField(read_only=True)
     items = OrderItemSerializer(many=True, read_only=True)
@@ -89,10 +94,15 @@ class OrderSerializer(serializers.ModelSerializer):
             "status_label_ru",
             "payment_method",
             "payment_status",
+            "credit_account",
             "customer_name",
             "customer_phone",
             "note",
             "pickup_slot",
+            "pickup_date",
+            "pickup_start_time",
+            "pickup_end_time",
+            "is_express",
             "pickup_slot_label_uz",
             "pickup_slot_label_ru",
             "subtotal",
@@ -110,6 +120,20 @@ class OrderSerializer(serializers.ModelSerializer):
             "updated_at",
         )
 
+    def get_pickup_start_time(self, obj: Order) -> str:
+        return obj.pickup_slot.start_time.strftime("%H:%M")
+
+    def get_pickup_end_time(self, obj: Order) -> str:
+        return obj.pickup_slot.end_time.strftime("%H:%M")
+
+    def get_pickup_date(self, obj: Order) -> str:
+        from django.utils import timezone
+
+        if obj.pickup_date:
+            return obj.pickup_date.isoformat()
+        local_dt = timezone.localtime(obj.created_at) if timezone.is_aware(obj.created_at) else obj.created_at
+        return local_dt.date().isoformat()
+
 
 class OrderCreateItemSerializer(serializers.Serializer):
     product_id = serializers.IntegerField(min_value=1)
@@ -119,9 +143,10 @@ class OrderCreateItemSerializer(serializers.Serializer):
 class OrderCreateSerializer(serializers.Serializer):
     items = OrderCreateItemSerializer(many=True, allow_empty=False)
     pickup_slot_id = serializers.IntegerField(min_value=1)
+    pickup_date = serializers.DateField(required=False, allow_null=True, default=None)
     customer_name = serializers.CharField(max_length=150)
     customer_phone = serializers.CharField(max_length=32)
-    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices, default=Order.PaymentMethod.PICKUP)
+    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices, default=Order.PaymentMethod.CASH)
     promo_code = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
     use_cashback = serializers.BooleanField(required=False, default=False)
     note = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
@@ -138,3 +163,8 @@ class OrderCreateSerializer(serializers.Serializer):
 class OrderTransitionSerializer(serializers.Serializer):
     target_status = serializers.ChoiceField(choices=Order.Status.choices)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+    settlement_method = serializers.ChoiceField(
+        choices=["cash", "card", "nasiya"], required=False, allow_null=True, default=None
+    )
+    credit_account_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+    owner_pin = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")

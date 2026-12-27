@@ -53,6 +53,11 @@ def build_order_notification_payload(order: Order) -> dict:
         }
         for item in order.items.all()
     ]
+    eff_date = order.pickup_date or (
+        timezone.localtime(order.created_at).date()
+        if timezone.is_aware(order.created_at)
+        else order.created_at.date()
+    )
     return {
         "order_id": order.id,
         "order_code": order.code,
@@ -61,8 +66,14 @@ def build_order_notification_payload(order: Order) -> dict:
         "status_label_ru": order.status_label_ru,
         "customer_name": order.customer_name,
         "customer_phone": order.customer_phone,
+        "pickup_date": eff_date.isoformat(),
+        "pickup_start_time": order.pickup_slot.start_time.strftime("%H:%M"),
+        "pickup_end_time": order.pickup_slot.end_time.strftime("%H:%M"),
         "pickup_slot_label_uz": order.pickup_slot.label_uz,
         "pickup_slot_label_ru": order.pickup_slot.label_ru,
+        "payment_method": order.payment_method,
+        "payment_status": order.payment_status,
+        "note": order.note,
         "subtotal": order.subtotal,
         "promo_code": order.promo_code,
         "promo_discount": order.promo_discount,
@@ -85,13 +96,13 @@ def _schedule_notification(event: str, payload: dict) -> None:
     transaction.on_commit(_send)
 
 
-def get_pickup_slot_current_orders(slot: PickupSlot) -> int:
-    today = timezone.localdate()
+def get_pickup_slot_current_orders(slot: PickupSlot, target_date=None) -> int:
+    from django.db.models import Q
+
+    day = target_date or timezone.localdate()
     return (
-        Order.objects.filter(
-            pickup_slot=slot,
-            created_at__date=today,
-        )
+        Order.objects.filter(pickup_slot=slot)
+        .filter(Q(pickup_date=day) | Q(pickup_date__isnull=True, created_at__date=day))
         .exclude(status__in=[Order.Status.CANCELLED, Order.Status.COMPLETED])
         .count()
     )
@@ -103,7 +114,8 @@ def create_order(
     pickup_slot_id: int,
     customer_name: str,
     customer_phone: str,
-    payment_method: str = Order.PaymentMethod.PICKUP,
+    payment_method: str = Order.PaymentMethod.CASH,
+    pickup_date=None,
     promo_code: str = "",
     use_cashback: bool = False,
     note: str = "",
@@ -139,6 +151,19 @@ def create_order(
 
     sorted_product_ids = sorted(requested_qty.keys())
     today = timezone.localdate()
+    eff_pickup_date = pickup_date or today
+    if eff_pickup_date < today:
+        raise LocalizedBadRequest(
+            tr("Olib ketish sanasi o'tgan kun bo'lishi mumkin emas.", "Дата самовывоза не может быть в прошлом.")
+        )
+
+    if payment_method == Order.PaymentMethod.ONLINE and not getattr(settings, "ONLINE_PAYMENTS_ENABLED", False):
+        raise LocalizedBadRequest(
+            tr(
+                "Onlayn to'lovlar hozircha o'chirilgan. Olib ketishda naqd yoki karta to'lovini tanlang.",
+                "Онлайн-оплата временно отключена. Выберите оплату при самовывозе.",
+            )
+        )
 
     try:
         with transaction.atomic():
@@ -158,7 +183,7 @@ def create_order(
                 raise LocalizedNotFound(
                     tr("Tanlangan olib ketish vaqti topilmadi.", "Выбранный слот самовывоза не найден.")
                 )
-            if get_pickup_slot_current_orders(slot) >= slot.max_orders:
+            if get_pickup_slot_current_orders(slot, target_date=eff_pickup_date) >= slot.max_orders:
                 raise ConflictError(
                     tr(
                         "Bu vaqt oralig'ida joy qolmagan. Boshqa vaqtni tanlang.",
@@ -248,6 +273,7 @@ def create_order(
                 customer_name=customer_name.strip(),
                 customer_phone=normalize_phone(customer_phone),
                 pickup_slot=slot,
+                pickup_date=eff_pickup_date,
                 status=Order.Status.RECEIVED,
                 payment_method=payment_method,
                 payment_status=payment_status,
@@ -324,6 +350,9 @@ def transition_order_status(
     actor=None,
     actor_name: str = "",
     reason: str = "",
+    settlement_method: str | None = None,
+    credit_account_id: int | None = None,
+    owner_pin: str = "",
 ) -> Order:
     normalized_code = normalize_order_code(order_code)
     clean_reason = (reason or "").strip()
@@ -410,8 +439,49 @@ def transition_order_status(
                 update_fields.append("payment_status")
 
         elif target_status == Order.Status.COMPLETED:
-            order.payment_status = Order.PaymentStatus.PAID
-            update_fields.append("payment_status")
+            clean_settlement = (settlement_method or "").strip().lower()
+            if clean_settlement == "nasiya":
+                if not credit_account_id:
+                    raise LocalizedBadRequest(
+                        tr("Nasiya uchun mijoz hisobini tanlang.", "Для насие выберите кредитный счёт клиента.")
+                    )
+                if order.total > 0 and order.payment_status != Order.PaymentStatus.PAID:
+                    from apps.nasiya.services import add_credit_debt
+
+                    add_credit_debt(
+                        account_id=int(credit_account_id),
+                        amount=int(order.total),
+                        actor=actor,
+                        owner_pin=owner_pin,
+                        reason=clean_reason or f"Click & Collect {order.code} nasiyaga berildi",
+                        order=order,
+                        idempotency_key=f"order-nasiya:{order.code}",
+                    )
+                order.payment_method = Order.PaymentMethod.NASIYA
+                order.credit_account_id = int(credit_account_id)
+                update_fields.extend(["payment_method", "credit_account"])
+                log_audit(
+                    actor=actor,
+                    actor_name=actor_name,
+                    action="order_settled_nasiya",
+                    entity_type="order",
+                    entity_id=order.code,
+                    old_value={"status": old_status, "payment_status": order.payment_status},
+                    new_value={
+                        "status": target_status,
+                        "payment_method": "nasiya",
+                        "credit_account_id": int(credit_account_id),
+                        "amount": int(order.total),
+                    },
+                    reason=clean_reason or f"Buyurtma {order.code} nasiyaga (qarzga) topshirildi",
+                )
+            elif clean_settlement in ("cash", "card"):
+                order.payment_method = clean_settlement
+                order.payment_status = Order.PaymentStatus.PAID
+                update_fields.extend(["payment_method", "payment_status"])
+            else:
+                order.payment_status = Order.PaymentStatus.PAID
+                update_fields.append("payment_status")
             if order.user_id and order.cashback_earned == 0 and order.total > 0:
                 already_earned = CashbackTransaction.objects.filter(
                     order=order, tx_type=CashbackTransaction.TxType.EARN

@@ -4,7 +4,7 @@ export type UserRole = 'customer' | 'staff' | 'owner';
 
 export type OrderStatus = 'received' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 
-export type PaymentMethod = 'pickup' | 'online';
+export type PaymentMethod = 'cash' | 'card' | 'nasiya' | 'pickup' | 'online';
 
 export type SortOption = 'popular' | 'price_asc' | 'price_desc' | 'discount';
 
@@ -131,6 +131,7 @@ export interface OrderItemInput {
 export interface CreateOrderPayload {
   items: OrderItemInput[];
   pickup_slot_id: number;
+  pickup_date?: string;
   customer_name: string;
   customer_phone: string;
   payment_method: PaymentMethod;
@@ -162,6 +163,11 @@ export interface Order {
   customer_name: string;
   customer_phone: string;
   pickup_slot?: PickupSlot | null;
+  pickup_date?: string | null;
+  pickup_start_time?: string | null;
+  pickup_end_time?: string | null;
+  is_express?: boolean;
+  credit_account?: number | null;
   pickup_slot_label_uz?: string;
   pickup_slot_label_ru?: string;
   items: OrderItem[];
