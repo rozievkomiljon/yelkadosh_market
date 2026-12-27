@@ -64,6 +64,27 @@ class ProductDetailView(APIView):
         return Response(ProductSerializer(product, context={"request": request}).data)
 
 
+class ProductBarcodeLookupView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, barcode: str):
+        clean = (barcode or "").strip()
+        if not clean:
+            raise LocalizedBadRequest(tr("Shtrix-kod kiritilmagan.", "Штрих-код не указан."))
+        product = annotate_products_queryset(
+            Product.objects.filter(barcode__iexact=clean, is_active=True).select_related("category")
+        ).first()
+        if not product:
+            product = annotate_products_queryset(
+                Product.objects.filter(sku__iexact=clean, is_active=True).select_related("category")
+            ).first()
+        if not product:
+            raise LocalizedNotFound(
+                tr("Bu shtrix-kod bo'yicha mahsulot topilmadi.", "Товар с таким штрих-кодом не найден.")
+            )
+        return Response(ProductSerializer(product, context={"request": request}).data)
+
+
 class AdminProductQuickDiscountView(APIView):
     permission_classes = [IsOwner]
 
@@ -142,7 +163,7 @@ class AdminProductUpdateView(APIView):
                 )
 
             update_fields = ["updated_at"]
-            for field in ("price", "old_price", "is_flash_sale", "is_active"):
+            for field in ("price", "old_price", "cost_price", "barcode", "sku", "is_flash_sale", "is_active"):
                 if field in data:
                     setattr(product, field, data[field])
                     update_fields.append(field)
@@ -189,6 +210,7 @@ class AdminStockBatchCreateView(APIView):
                 quantity=data["quantity"],
                 expiry_date=data["expiry_date"],
                 cost_price=data["cost_price"],
+                batch_code=data.get("batch_code", ""),
             )
             log_audit(
                 actor=request.user,

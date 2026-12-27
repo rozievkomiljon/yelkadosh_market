@@ -1,6 +1,7 @@
 import uuid
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
+from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
 from django.utils import timezone
@@ -66,6 +67,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     auth_provider = models.CharField(max_length=16, choices=AuthProvider.choices, default=AuthProvider.LOCAL)
     qr_code = models.CharField(max_length=64, unique=True, default=generate_user_qr)
+    pos_pin_hash = models.CharField(max_length=128, blank=True, default="")
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -84,6 +86,14 @@ class User(AbstractBaseUser, PermissionsMixin):
         if not self.qr_code:
             self.qr_code = generate_user_qr()
         super().save(*args, **kwargs)
+
+    def set_pos_pin(self, raw_pin: str) -> None:
+        self.pos_pin_hash = make_password(str(raw_pin).strip())
+
+    def check_pos_pin(self, raw_pin: str) -> bool:
+        if not self.pos_pin_hash or not raw_pin:
+            return False
+        return check_password(str(raw_pin).strip(), self.pos_pin_hash)
 
     @property
     def cashback_balance(self) -> int:

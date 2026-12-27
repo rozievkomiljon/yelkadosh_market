@@ -18,6 +18,10 @@ app.conf.beat_schedule = {
         "task": "apps.notifications.tasks.scan_low_stock_task",
         "schedule": crontab(hour=8, minute=0),
     },
+    "scan-nasiya-due-morning": {
+        "task": "apps.notifications.tasks.scan_nasiya_due_task",
+        "schedule": crontab(hour=9, minute=0),
+    },
     "send-nightly-digest": {
         "task": "apps.notifications.tasks.send_nightly_digest_task",
         "schedule": crontab(hour=23, minute=5),

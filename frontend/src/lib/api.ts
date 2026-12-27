@@ -6,18 +6,28 @@ import type {
   AuthResponse,
   CashbackSummary,
   CashbackTransaction,
+  CashShift,
+  CatalogImportResult,
   Category,
   CreateOrderPayload,
+  CreditAccount,
+  CreditTransaction,
+  FinancePnlReport,
+  GoodsReceipt,
+  GoodsReceiptItem,
   Order,
   OrderItem,
   OrderStatus,
   PaymentMethod,
   PickupSlot,
+  PosSale,
+  PosTenderMethod,
   Product,
   ProductQueryParams,
   PromoValidationRequest,
   PromoValidationResponse,
   ReorderResult,
+  Supplier,
   User,
 } from '../types';
 import { getStoredLocale } from '../i18n';
@@ -215,6 +225,8 @@ function normalizeProduct(raw: Record<string, unknown>): Product {
     is_favorite: Boolean(raw.is_favorite ?? raw.is_favorited),
     nearest_expiry_date: (raw.nearest_expiry_date as string | null | undefined) ?? null,
     nutrition: (raw.nutrition as Product['nutrition']) ?? null,
+    barcode: (raw.barcode as string | null | undefined) ?? null,
+    sku: (raw.sku as string | null | undefined) ?? null,
   };
 }
 
@@ -683,5 +695,165 @@ export const api = {
     const qs = sp.toString();
     const data = await request<unknown>(`/admin/audit-logs/${qs ? `?${qs}` : ''}`);
     return unwrapList<Record<string, unknown>>(data).map(normalizeAuditLog);
+  },
+
+  // Procurement (Kirim) & Barcode
+  async lookupProductByBarcode(barcode: string): Promise<Product> {
+    const clean = encodeURIComponent(barcode.trim());
+    const data = await request<Record<string, unknown>>(`/products/barcode/${clean}/`);
+    return normalizeProduct(data);
+  },
+  async getSuppliers(search = ''): Promise<Supplier[]> {
+    const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    const data = await request<unknown>(`/admin/suppliers/${qs}`);
+    return unwrapList<Supplier>(data);
+  },
+  createSupplier(payload: Pick<Supplier, 'name' | 'phone' | 'contact_person' | 'address'>): Promise<Supplier> {
+    return request<Supplier>('/admin/suppliers/', { method: 'POST', body: payload });
+  },
+  async getGoodsReceipts(statusFilter = ''): Promise<GoodsReceipt[]> {
+    const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
+    const data = await request<unknown>(`/admin/goods-receipts/${qs}`);
+    return unwrapList<GoodsReceipt>(data);
+  },
+  createGoodsReceipt(payload: {
+    supplier_id: number;
+    invoice_number?: string;
+    note?: string;
+    items: Array<Pick<GoodsReceiptItem, 'product_id' | 'quantity' | 'cost_price' | 'expiry_date' | 'batch_code'>>;
+  }): Promise<GoodsReceipt> {
+    return request<GoodsReceipt>('/admin/goods-receipts/', { method: 'POST', body: payload });
+  },
+  postGoodsReceipt(id: number, reason = ''): Promise<GoodsReceipt> {
+    return request<GoodsReceipt>(`/admin/goods-receipts/${id}/post/`, {
+      method: 'POST',
+      body: { reason },
+    });
+  },
+  importCatalogFile(file: File, mode: 'dry_run' | 'commit', reason = ''): Promise<CatalogImportResult> {
+    const form = new FormData();
+    form.append('file', file);
+    if (reason.trim()) form.append('reason', reason.trim());
+    return request<CatalogImportResult>(`/admin/catalog/import/?mode=${mode}`, {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  // POS & Cash Shifts
+  getCurrentShift(): Promise<{ shift: CashShift | null }> {
+    return request<{ shift: CashShift | null }>('/pos/shifts/current/');
+  },
+  openShift(opening_cash: number): Promise<CashShift> {
+    return request<CashShift>('/pos/shifts/open/', {
+      method: 'POST',
+      body: { opening_cash },
+    });
+  },
+  closeShift(shiftId: number, actual_cash: number, close_note = ''): Promise<CashShift> {
+    return request<CashShift>(`/pos/shifts/${shiftId}/close/`, {
+      method: 'POST',
+      body: { actual_cash, close_note },
+    });
+  },
+  createPosSale(
+    payload: {
+      items: Array<{ product_id: number; quantity: number }>;
+      payments: Array<{ method: PosTenderMethod; amount: number; tendered_amount?: number }>;
+      discount_percent?: number;
+      owner_pin?: string;
+      override_reason?: string;
+      credit_account_id?: number | null;
+    },
+    idempotencyKey: string,
+  ): Promise<PosSale> {
+    return request<PosSale>('/pos/sales/', {
+      method: 'POST',
+      body: payload,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  },
+  refundPosSale(code: string, reason: string, owner_pin = ''): Promise<PosSale> {
+    const clean = encodeURIComponent(code.replace(/^#/, ''));
+    return request<PosSale>(`/pos/sales/${clean}/refund/`, {
+      method: 'POST',
+      body: { reason, owner_pin },
+    });
+  },
+  setOwnerPosPin(pin: string): Promise<{ ok: boolean; detail: string }> {
+    return request<{ ok: boolean; detail: string }>('/owner/pos-pin/', {
+      method: 'POST',
+      body: { pin },
+    });
+  },
+
+  // Nasiya Credit Ledger
+  async getNasiyaAccounts(params: { search?: string; filter?: string } = {}): Promise<CreditAccount[]> {
+    const sp = new URLSearchParams();
+    if (params.search?.trim()) sp.set('search', params.search.trim());
+    if (params.filter && params.filter !== 'all') sp.set('filter', params.filter);
+    const qs = sp.toString();
+    const data = await request<unknown>(`/admin/nasiya/accounts/${qs ? `?${qs}` : ''}`);
+    return unwrapList<CreditAccount>(data);
+  },
+  createNasiyaAccount(payload: {
+    customer_name: string;
+    phone: string;
+    credit_limit: number;
+    due_days: number;
+    telegram_chat_id?: number | null;
+    notes?: string;
+  }): Promise<CreditAccount> {
+    return request<CreditAccount>('/admin/nasiya/accounts/', { method: 'POST', body: payload });
+  },
+  async getNasiyaTransactions(accountId: number): Promise<CreditTransaction[]> {
+    const data = await request<unknown>(`/admin/nasiya/accounts/${accountId}/transactions/`);
+    return unwrapList<CreditTransaction>(data);
+  },
+  repayNasiya(
+    accountId: number,
+    payload: { amount: number; payment_method: 'cash' | 'card' | 'transfer'; note?: string },
+    idempotencyKey: string,
+  ): Promise<{ account: CreditAccount; transaction: CreditTransaction }> {
+    return request(`/admin/nasiya/accounts/${accountId}/repay/`, {
+      method: 'POST',
+      body: payload,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  },
+
+  // Online Payments (Click / Payme / Sandbox)
+  initiateOrderPayment(
+    code: string,
+    payload: { tracking_token?: string; provider?: 'click' | 'payme' | 'sandbox' } = {},
+  ): Promise<{ provider: string; order_code: string; amount: number; checkout_url: string }> {
+    const clean = encodeURIComponent(code.replace(/^#/, ''));
+    return request(`/payments/orders/${clean}/initiate/`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // Finance P&L & Export
+  getFinancePnl(range: 'today' | '7d' | '30d'): Promise<FinancePnlReport> {
+    return request<FinancePnlReport>(`/admin/finance/pnl/?range=${range}`);
+  },
+  async downloadFinanceExport(range: 'today' | '7d' | '30d', fmt: 'csv' | 'xlsx'): Promise<void> {
+    const token = getAccessToken();
+    const res = await fetch(`${BASE_URL}/admin/finance/export/?range=${range}&fmt=${fmt}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new ApiError(localizedFallback(res.status), res.status);
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `yelkadosh-pnl-${range}.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   },
 };

@@ -1,54 +1,55 @@
 # Yelkadosh Market — PROGRESS.md
 
 ## Maqsad
-**Yelkadosh Market** (`@yelkadosh_market_`) uchun to'liq MVP tizimini yaratish:
+**Yelkadosh Market** (`@yelkadosh_market_`) uchun to'liq supermarket avtomatlashtirish tizimini yaratish:
 - Marketing veb-sayti va Click & Collect (*"Oldindan band qilish"*) platformasi
-- Xodimlar yig'ish navbati (Kanban) va egasi tahlil paneli
-- `aiogram 3` Telegram avtomatlashtirish boti (mijoz, xodimlar guruhi, egasi)
-- Django 5 + DRF + PostgreSQL + Celery + Redis backend
-- React (Vite) + TypeScript + Tailwind CSS frontend
+- Shtrix-kod, yetkazib beruvchilar va Excel/CSV ommaviy import (`kirim`)
+- Tezkor kassa (`/pos`), smena nazorati va termal chek (`58mm`/`80mm`)
+- Append-only Nasiya (mijoz qarzlari) daftari va `09:00` Telegram eslatmalar
+- Click / Payme / Sandbox onlayn to'lov adapterlari (imzolangan idempotent webhooklar)
+- Haqiqiy FEFO P&L moliya tahlili, o'lik zaxira hisoboti va CSV/Excel eksport
+- `aiogram 3` Telegram bot + ixtiyoriy AI savdo assistenti va `/shift`, `/nasiya`, `/profit` buyruqlari
 
 ## Bajarildi
-- Loyiha rejasi (`implementation_plan.md`) tayyorlandi va tasdiqlandi.
-- Monorepo ildiz konfiguratsiyalari yaratildi (`docker-compose.yml`, `.env.example`, `.gitignore`, `nginx/default.conf`, `README.md`).
-- **Backend (`backend/`)**:
-  - 8 ta Django ilovasi: `core`, `accounts`, `catalog`, `orders`, `loyalty`, `audit`, `notifications`, `analytics`.
-  - Migratsiyalar yaratildi va qo'llandi; `seed_yelkadosh` idempotent ishlaydi (7 kategoriya, 18 mahsulot, 20 zaxira partiyasi, 4 pickup slot, `YELKA10`, 10 buyurtma, 3 demo hisob).
-  - Concurrency-safe FEFO zaxira band qilish (`transaction.atomic()` + `select_for_update()`), `PickupSlot` va `User` qator qulfi, `Idempotency-Key` `IntegrityError` himoyasi, append-only `CashbackTransaction` (takroriy `EARN`/`REFUND` himoyasi) va `AuditLog`.
-  - Celery Beat vazifalari: 08:00 muddati yaqin / kam qolgan tovarlar skaneri (`morning_digest` & `owner_alert` payloadlari bot bilan to'liq moslashtirildi), 23:05 kunlik hisobot (`Asia/Tashkent`).
-  - OpenAPI sxema (`/api/schema/`) va Swagger UI (`/api/docs/`) `200 OK`.
-  - `pytest`: **22/22 PASS (0 failed)**.
-- **Frontend (`frontend/`)**:
-  - `src/styles/tokens.css` va `tailwind.config.ts` (brand green `#16A34A`, amber `#F59E0B`, slate `#0F172A`, `Plus Jakarta Sans` + `Inter`, `tabular-nums`, `44px` touch target).
-  - To'liq UZ/RU i18n (`uz` standart) va backend/frontend kontrakt normalizatorlari (`received`, `pickup`, FEFO expiry pill, savings, cashback ledger).
-  - UI va domain komponentlar to'plami hamda barcha 9 ta sahifa (`/`, `/catalog`, `/products/:slug`, `/promos`, Cart/Checkout drawer, `/orders/:code`, `/profile`, `/admin` Kanban operator workbench + Egasi paneli + `-25%` ta'sir ko'rinishi + AuditLog diff, `/design-system`).
-  - `npx tsc --noEmit` toza, `npm run build` toza, Vitest: **23/23 PASS**.
-- **Bot (`bot/`)**:
-  - `aiogram 3` + `httpx` (`X-Internal-Service-Key` + `X-Telegram-User-Id`, GET 429/502/503/504 retry backoff) + `aiohttp` (`/notify` `TelegramRetryAfter`/`TelegramNetworkError` retry bilan, `/health`, `/tg/webhook`).
-  - Django `telegram_chat_id`, `pickup_slot_label_uz/ru`, `morning_digest` (`count`/`items`), `nightly_digest` (`name_uz/ru`, `qty_sold`) bilan to'liq UZ/RU moslik.
-  - `compileall` toza, `pytest`: **22/22 PASS**.
-- **CI, Backup va Operatsion hujjatlar**:
-  - `.github/workflows/ci.yml` (PostgreSQL 16 + Redis 7 servislari bilan backend, frontend, bot CI).
-  - `scripts/db_backup_restore.sh` (xavfsiz `pg_dump` zaxira va vaqtinchalik bazaga dry-run tiklash skripti).
-  - `docs/OPERATIONS.md` (`.env` sirlari, servis healthcheck jadvali, zero-downtime rollout yo'riqnomasi).
-  - GitHub PR #1 (`feat/pro-ui-automation` -> `main`): https://github.com/rozievkomiljon/yelkadosh_market/pull/1
-- **Xavfsizlik va sifat tekshiruvi**:
-  - 208 ta loyiha faylida AI atributsiya izlari yo'qligi tasdiqlandi (`ZERO_AI_ATTRIBUTION_CLEAN`).
-  - Git muallifi: `Komiljon Roziyev <kruziyev0@gmail.com>`.
+- **MVP poydevor (PR #1, `d513310`)**:
+  - 8 ta bazaviy Django ilovasi, React/Tailwind/i18n frontend, `aiogram 3` bot, CI, backup skriptlari, **67/67** test yashil.
+- **1-bosqich — Shtrix-kod, Excel/CSV Import & Kirim (`ff3f4d9`)**:
+  - `Product.barcode`, `Product.sku`, `Product.cost_price`, `StockBatch.batch_code` migratsiyasi va `/api/v1/products/barcode/<barcode>/`.
+  - `procurement` ilovasi (`Supplier`, `GoodsReceipt`, `GoodsReceiptItem`) — `draft` → `posted` atomik `StockBatch` yaratish va `AuditLog`.
+  - Ikki bosqichli `.csv`/`.xlsx` katalog importi (`dry_run` → `commit`).
+  - `/admin` ichida **Kirim** tabi va **Excel/CSV Import** modali.
+- **2-bosqich — POS (Kassa) & Smena nazorati (`58a2373`)**:
+  - `User.pos_pin_hash` + `POST /api/v1/owner/pos-pin/`.
+  - `pos` ilovasi (`CashShift`, `PosSale`, `PosSaleItem`, `PosSaleBatch`, `PosPayment`): majburiy ochiq smena, FEFO `select_for_update()` zaxira yechish, `10%` chegirma chegarasi + egasi PIN tasdig'i, aniq partiyaga qaytarish (refund), smena yopish farqi va tezkor Telegram ogohlantirish.
+  - `/pos` klaviatura-ustuvor interfeysi (shtrix-kod skaneri, `F2`, `F4`, `F9` hold/resume) va `58mm`/`80mm` termal chek.
+- **3-bosqich — Nasiya daftari (`c5e4680`)**:
+  - `nasiya` ilovasi (`CreditAccount`, append-only `CreditTransaction`): kredit limit nazorati, egasi PIN override, atomik va idempotent qarz to'lash (`cash` to'lov faol smenaga qo'shiladi).
+  - Celery Beat `09:00` (`scan_nasiya_due_task`) — `<= 2 kun` va muddati o'tgan qarzdorlar bo'yicha egasi/mijoz Telegram xabarnomasi.
+  - `/admin` **Nasiya** tabi va `/pos` to'lov modalida Nasiya mijoz tanlash.
+- **4-bosqich — Onlayn to'lovlar (Click / Payme / Sandbox) (`540fcec`)**:
+  - `payments` ilovasi (`PaymentTransaction`, `ClickAdapter`, `PaymeAdapter`, `SandboxAdapter`).
+  - Imzolangan idempotent webhooklar (`click`, `payme`, `sandbox`), avtomatik `paid` + `preparing` o'tish va xodimlar guruhiga xabar.
+- **5-bosqich — Haqiqiy P&L Moliya Tahlili (`61fecc3`)**:
+  - Haqiqiy `StockBatch.cost_price` bo'yicha Revenue − COGS = Gross Profit, Margin %, POS vs Click&Collect taqsimoti, o'lik zaxira (`14+ kun`), kassa farqlari va CSV/Excel eksport.
+  - `/admin` Egasi panelida `Bugun | 7 kun | 30 kun` filtri, grafik va eksport tugmalari.
+- **6-bosqich — Telegram AI Savdo & Egasi Buyruqlari**:
+  - Ichki Django API (`/internal/bot/orders/draft/`, `/owner/shift/`, `/owner/nasiya/`, `/owner/profit/`).
+  - `bot/app/ai_sales.py` (qatiy function calling + LLM kaliti bo'lmaganda/timeoutda deterministik fallback) va `ai_assistant.py` (tasdiqlash tugmasi bilan).
+  - Egasi uchun `/shift`, `/nasiya`, `/profit` buyruqlari va yangilangan `23:05` tungi hisobot.
+- **7-bosqich — To'liq tekshiruv va hujjatlar**:
+  - `.env.example`, `docs/OPERATIONS.md`, `PROGRESS.md` yangilandi; barcha backend, frontend va bot testlari ishga tushirilmoqda.
 
 ## Jarayonda
-- Yo'q — MVP ishlab chiqish va avtomatlashtirilgan tekshiruvlar yakunlandi.
+- 7-bosqich: yakuniy test to'plamlari va branch/commit tozalik tekshiruvi.
 
 ## Keyingi qadamlar
-1. Haqiqiy `.env` qiymatlarini kiritish (`BOT_TOKEN`, `STAFF_GROUP_CHAT_ID`, `OWNER_TELEGRAM_IDS`, `DJANGO_SECRET_KEY`, `INTERNAL_SERVICE_KEY`).
-2. Docker muhiti yoki Contabo VPS (`169.58.58.229`) da `docker compose up -d --build` bilan ko'tarish va `seed_yelkadosh` ishga tushirish.
-3. Nginx va `/api/v1/health/` endpointlaridan `200 OK` javobini tasdiqlash.
-4. Ixtiyoriy: Payme/Click to'lov va Eskiz.uz SMS adapterlarini ulash.
+1. `feat/full-market-automation` branchini GitHub'ga push qilib PR ochish (yoki PR #1 merge'dan keyin birlashtirish).
+2. Production `.env` sirlarini kiritish (`BOT_TOKEN`, `CLICK_*`, `PAYME_*`, ixtiyoriy `AI_BOT_ENABLED` + `LLM_API_KEY`).
+3. Do'kon egasi uchun POS PIN kodini o'rnatish (`POST /api/v1/owner/pos-pin/`).
 
 ## Muhim qarorlar
-- Standart til: **O'zbek (lotin)** (`uz`), **UZ | RU** almashtirgich bilan.
-- Valyuta: butun `so'm` (`14 000 so'm`, `tabular-nums`).
-- Zaxira boshqaruvi: `transaction.atomic()` + `select_for_update()` + FEFO (`OrderItemBatch` orqali bekor qilinganda aniq partiyaga qaytariladi).
-- `CashbackTransaction` va `AuditLog`: faqat qo'shish (append-only) rejimida.
-- Bot <-> Django aloqasi: `X-Internal-Service-Key` bilan himoyalangan `/api/v1/internal/bot/*` endpointlar orqali.
-- Mahalliy muhitda Docker o'rnatilmaganligi sababli `backend` dev/test rejimida SQLite fallback bilan ishlaydi; ishlab chiqarish/Docker muhitida qat'iy PostgreSQL 16 + Redis 7 ishlatiladi.
+- Standart til: **O'zbek (lotin)** (`uz`), **UZ | RU** almashtirgich bilan; valyuta: butun `so'm` (`tabular-nums`).
+- Lock tartibi (deadlock oldini olish): `CashShift` → `Product` (sorted `id`) → `StockBatch` (FEFO) → `CreditAccount`.
+- Append-only jurnallar: `AuditLog`, `CashbackTransaction`, `CreditTransaction`.
+- Kassir chegirma limiti: `10%` (yuqorisi uchun egasi JWT/PIN); POS refund uchun egasi tasdig'i majburiy.
+- `PAYMENT_SANDBOX=false` standart — ishlab chiqarishda faqat imzolangan Click/Payme webhooklari ishlaydi.

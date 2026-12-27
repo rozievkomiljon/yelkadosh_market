@@ -62,6 +62,10 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.catalog",
+    "apps.procurement",
+    "apps.pos",
+    "apps.nasiya",
+    "apps.payments",
     "apps.audit",
     "apps.loyalty",
     "apps.orders",
@@ -188,11 +192,24 @@ OWNER_TELEGRAM_IDS = [
     if item.lstrip("-").isdigit()
 ]
 PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock")
+PAYMENT_SANDBOX = env_bool("PAYMENT_SANDBOX", False)
+PAYMENT_SANDBOX_SECRET = os.getenv("PAYMENT_SANDBOX_SECRET", "dev-sandbox-webhook-secret").strip()
+PAYMENT_AUTO_PREPARE = env_bool("PAYMENT_AUTO_PREPARE", True)
+CLICK_MERCHANT_ID = os.getenv("CLICK_MERCHANT_ID", "").strip()
+CLICK_SERVICE_ID = os.getenv("CLICK_SERVICE_ID", "").strip()
+CLICK_SECRET_KEY = os.getenv("CLICK_SECRET_KEY", "").strip()
+CLICK_CHECKOUT_URL = os.getenv("CLICK_CHECKOUT_URL", "https://my.click.uz/services/pay").strip()
+PAYME_MERCHANT_ID = os.getenv("PAYME_MERCHANT_ID", "").strip()
+PAYME_MERCHANT_KEY = os.getenv("PAYME_MERCHANT_KEY", "").strip()
+PAYME_CHECKOUT_URL = os.getenv("PAYME_CHECKOUT_URL", "https://checkout.paycom.uz").strip()
 SMS_PROVIDER = os.getenv("SMS_PROVIDER", "mock")
 
 CASHBACK_EARN_RATE = 0.03
 LOW_STOCK_THRESHOLD = 5
 EXPIRING_SOON_DAYS = 3
+POS_STAFF_DISCOUNT_CAP_PERCENT = int(os.getenv("POS_STAFF_DISCOUNT_CAP_PERCENT", "10"))
+NASIYA_REMINDER_DAYS = int(os.getenv("NASIYA_REMINDER_DAYS", "2"))
+DEAD_STOCK_DAYS = int(os.getenv("DEAD_STOCK_DAYS", "14"))
 
 # Redis & Celery defaults
 REDIS_URL = os.getenv("REDIS_URL", "").strip()

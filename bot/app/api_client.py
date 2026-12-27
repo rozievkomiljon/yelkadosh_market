@@ -254,3 +254,56 @@ class DjangoInternalClient:
             "/bot/owner/today/",
             telegram_user_id=telegram_user_id,
         )
+
+    async def create_order_draft(
+        self,
+        *,
+        items: list[dict[str, Any]],
+        customer_name: str,
+        customer_phone: str,
+        note: str = "",
+        pickup_slot_id: int | None = None,
+        telegram_user_id: int | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Create Click & Collect draft order via POST /bot/orders/draft/."""
+        body: dict[str, Any] = {
+            "items": items,
+            "customer_name": customer_name,
+            "customer_phone": customer_phone,
+            "note": note,
+        }
+        if pickup_slot_id is not None:
+            body["pickup_slot_id"] = int(pickup_slot_id)
+        if idempotency_key:
+            body["idempotency_key"] = idempotency_key
+        return await self._request(
+            "POST",
+            "/bot/orders/draft/",
+            telegram_user_id=telegram_user_id,
+            json_body=body,
+        )
+
+    async def get_owner_shift(self, telegram_user_id: int | None = None) -> dict[str, Any]:
+        """Fetch active cash shifts and today's discrepancies via GET /bot/owner/shift/."""
+        return await self._request(
+            "GET",
+            "/bot/owner/shift/",
+            telegram_user_id=telegram_user_id,
+        )
+
+    async def get_owner_nasiya(self, telegram_user_id: int | None = None) -> dict[str, Any]:
+        """Fetch due/overdue nasiya summary via GET /bot/owner/nasiya/."""
+        return await self._request(
+            "GET",
+            "/bot/owner/nasiya/",
+            telegram_user_id=telegram_user_id,
+        )
+
+    async def get_owner_profit(self, telegram_user_id: int | None = None) -> dict[str, Any]:
+        """Fetch today's true P&L summary via GET /bot/owner/profit/."""
+        return await self._request(
+            "GET",
+            "/bot/owner/profit/",
+            telegram_user_id=telegram_user_id,
+        )

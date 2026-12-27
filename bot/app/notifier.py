@@ -26,6 +26,8 @@ SUPPORTED_EVENTS = frozenset(
         "owner_alert",
         "morning_digest",
         "nightly_digest",
+        "nasiya_digest",
+        "nasiya_reminder",
     }
 )
 
@@ -184,6 +186,11 @@ def format_owner_alert(payload: dict[str, Any], lang: str = "uz") -> str:
         "low_stock": "⚠️",
         "expiry": "⏳",
         "expiring": "⏳",
+        "pos_discount_override": "🏷",
+        "pos_refund": "↩️",
+        "shift_discrepancy": "🧮",
+        "nasiya_limit_override": "📒",
+        "payment_paid": "💳",
     }
     default_titles = {
         "uz": {
@@ -314,6 +321,24 @@ def format_nightly_digest(payload: dict[str, Any], lang: str = "uz") -> str:
             f"🎁 Начислено кешбэка: <b>{cashback}</b>",
             f"⚠️ Мало на складе: <b>{low_stock}</b>",
         ]
+        if payload.get("pos_revenue") is not None or payload.get("click_collect_revenue") is not None:
+            lines.append(
+                f"  • POS: {format_som(payload.get('pos_revenue', 0))} | C&C: {format_som(payload.get('click_collect_revenue', 0))}"
+            )
+        if payload.get("gross_profit") is not None:
+            lines.append(
+                f"📈 Валовая прибыль: <b>{format_som(payload.get('gross_profit', 0))}</b> ({payload.get('margin_percent', 0)}%)"
+            )
+        if payload.get("nasiya_issued_today") is not None or payload.get("nasiya_collected_today") is not None:
+            lines.append(
+                f"📒 Насие: +{format_som(payload.get('nasiya_issued_today', 0))} / −{format_som(payload.get('nasiya_collected_today', 0))}"
+            )
+        if payload.get("shift_discrepancy_count"):
+            lines.append(
+                f"🧮 Расхождения кассы: <b>{format_som(payload.get('shift_discrepancy_net', 0))}</b> ({payload.get('shift_discrepancy_count')})"
+            )
+        if payload.get("refunds_count"):
+            lines.append(f"↩️ Возвраты: {int(payload.get('refunds_count', 0))}")
         top_header = "\n<b>Топ товаров:</b>"
     else:
         lines = [
@@ -326,6 +351,24 @@ def format_nightly_digest(payload: dict[str, Any], lang: str = "uz") -> str:
             f"🎁 Berilgan keshbek: <b>{cashback}</b>",
             f"⚠️ Kam qolgan: <b>{low_stock}</b> ta",
         ]
+        if payload.get("pos_revenue") is not None or payload.get("click_collect_revenue") is not None:
+            lines.append(
+                f"  • POS: {format_som(payload.get('pos_revenue', 0))} | C&C: {format_som(payload.get('click_collect_revenue', 0))}"
+            )
+        if payload.get("gross_profit") is not None:
+            lines.append(
+                f"📈 Yalpi foyda: <b>{format_som(payload.get('gross_profit', 0))}</b> ({payload.get('margin_percent', 0)}%)"
+            )
+        if payload.get("nasiya_issued_today") is not None or payload.get("nasiya_collected_today") is not None:
+            lines.append(
+                f"📒 Nasiya: +{format_som(payload.get('nasiya_issued_today', 0))} / −{format_som(payload.get('nasiya_collected_today', 0))}"
+            )
+        if payload.get("shift_discrepancy_count"):
+            lines.append(
+                f"🧮 Kassa farqi: <b>{format_som(payload.get('shift_discrepancy_net', 0))}</b> ({payload.get('shift_discrepancy_count')} smena)"
+            )
+        if payload.get("refunds_count"):
+            lines.append(f"↩️ Qaytarishlar: {int(payload.get('refunds_count', 0))} ta")
         top_header = "\n<b>Top mahsulotlar:</b>"
 
     top_products = payload.get("top_products") or []
@@ -340,6 +383,39 @@ def format_nightly_digest(payload: dict[str, Any], lang: str = "uz") -> str:
                 lines.append(f"{idx}. {escape_html(item)}")
 
     return "\n".join(lines)
+
+
+def format_nasiya_digest(payload: dict[str, Any], lang: str = "uz") -> str:
+    overdue = payload.get("overdue") or []
+    due_soon = payload.get("due_soon") or []
+    total = format_som(payload.get("total_active_debt", 0))
+    if lang == "ru":
+        lines = [
+            f"📒 <b>Утренняя сводка по насие ({escape_html(payload.get('date') or '—')})</b>",
+            f"Общий долг: <b>{total}</b>",
+            f"🔴 Просрочено: {len(overdue)} | 🟡 Скоро срок: {len(due_soon)}",
+        ]
+    else:
+        lines = [
+            f"📒 <b>Ertalabki nasiya xulosasi ({escape_html(payload.get('date') or '—')})</b>",
+            f"Jami qarz: <b>{total}</b>",
+            f"🔴 Muddati o'tgan: {len(overdue)} | 🟡 Yaqin: {len(due_soon)}",
+        ]
+    for acc in (overdue + due_soon)[:10]:
+        badge = "🔴" if acc.get("status") == "overdue" else "🟡"
+        lines.append(
+            f"{badge} {escape_html(acc.get('customer_name') or '—')} — {format_som(acc.get('balance', 0))} ({escape_html(acc.get('next_due_date') or '—')})"
+        )
+    return "\n".join(lines)
+
+
+def format_nasiya_reminder(payload: dict[str, Any], lang: str = "uz") -> str:
+    name = escape_html(payload.get("customer_name") or "Mijoz")
+    bal = format_som(payload.get("balance", 0))
+    due = escape_html(payload.get("next_due_date") or "—")
+    if lang == "ru":
+        return f"🔔 Напоминание Yelkadosh Market\nУважаемый(ая) {name}, сумма к оплате по насие: <b>{bal}</b> (срок: {due})."
+    return f"🔔 Yelkadosh Market eslatmasi\nHurmatli {name}, nasiya to'lovi summasi: <b>{bal}</b> (muddat: {due})."
 
 
 async def _send_safe(
@@ -478,6 +554,27 @@ async def dispatch_event(
             sent += int(ok)
             failed += int(not ok)
         return {"event": event, "sent": sent, "failed": failed, "skipped": False}
+
+    if event == "nasiya_digest":
+        text = format_nasiya_digest(payload, lang=lang)
+        recipients = _unique_chat_ids(list(settings.owner_telegram_ids))
+        if not recipients:
+            return {"event": event, "sent": 0, "failed": 0, "skipped": True}
+        for cid in recipients:
+            ok = await _send_safe(bot, cid, text)
+            sent += int(ok)
+            failed += int(not ok)
+        return {"event": event, "sent": sent, "failed": failed, "skipped": False}
+
+    if event == "nasiya_reminder":
+        chat_id = payload.get("telegram_chat_id")
+        if not chat_id:
+            return {"event": event, "sent": 0, "failed": 0, "skipped": True}
+        target_id = int(chat_id)
+        cust_lang = payload.get("lang") or get_user_lang(target_id, settings.default_lang)
+        text = format_nasiya_reminder(payload, lang=str(cust_lang))
+        ok = await _send_safe(bot, target_id, text)
+        return {"event": event, "sent": int(ok), "failed": int(not ok), "skipped": False}
 
     raise ValueError(f"Unsupported event type: {event_type}")
 

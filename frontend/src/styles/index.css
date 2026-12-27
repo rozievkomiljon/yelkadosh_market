@@ -47,3 +47,20 @@
     min-width: var(--touch-target-min);
   }
 }
+
+@media print {
+  @page {
+    margin: 2mm;
+  }
+
+  body {
+    background: #fff !important;
+  }
+
+  .thermal-receipt {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

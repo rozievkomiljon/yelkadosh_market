@@ -25,6 +25,8 @@ def apply_product_filters(qs, params):
             | Q(desc_uz__icontains=search)
             | Q(desc_ru__icontains=search)
             | Q(slug__icontains=search)
+            | Q(barcode__icontains=search)
+            | Q(sku__icontains=search)
         )
 
     category = (params.get("category") or "").strip()

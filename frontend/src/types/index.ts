@@ -285,3 +285,238 @@ export interface ApiErrorShape {
   status: number;
   details?: Record<string, unknown>;
 }
+
+// --- Phase 1: Procurement (Kirim) & Bulk Import ---
+export interface Supplier {
+  id: number;
+  name: string;
+  phone: string;
+  contact_person: string;
+  address: string;
+  tax_id?: string;
+  notes?: string;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface GoodsReceiptItem {
+  id?: number;
+  product_id: number;
+  product_name_uz?: string;
+  product_name_ru?: string;
+  product_barcode?: string | null;
+  product_unit?: string;
+  quantity: number;
+  cost_price: number;
+  expiry_date: string;
+  batch_code?: string;
+  stock_batch?: number | null;
+  line_total?: number;
+}
+
+export interface GoodsReceipt {
+  id: number;
+  code: string;
+  supplier: number;
+  supplier_name: string;
+  status: 'draft' | 'posted';
+  invoice_number: string;
+  total_cost: number;
+  note: string;
+  created_by_name?: string;
+  posted_by_name?: string;
+  posted_at?: string | null;
+  created_at: string;
+  items: GoodsReceiptItem[];
+}
+
+export interface CatalogImportRow {
+  row: number;
+  action: 'create' | 'update' | 'invalid';
+  barcode?: string | null;
+  sku?: string | null;
+  name_uz: string;
+  price?: number | null;
+  cost_price?: number | null;
+  quantity?: number | null;
+  expiry_date?: string | null;
+  errors: string[];
+}
+
+export interface CatalogImportResult {
+  mode: 'dry_run' | 'commit';
+  committed: boolean;
+  summary: {
+    total: number;
+    created: number;
+    updated: number;
+    invalid: number;
+    batches_created?: number;
+  };
+  rows: CatalogImportRow[];
+}
+
+// --- Phase 2: POS (Kassa) & Shifts ---
+export interface CashShift {
+  id: number;
+  cashier: number;
+  cashier_name: string;
+  status: 'open' | 'closed';
+  opening_cash: number;
+  expected_cash: number;
+  actual_cash: number | null;
+  discrepancy: number;
+  cash_sales_total: number;
+  card_sales_total: number;
+  nasiya_sales_total: number;
+  cash_repayments_total: number;
+  refunds_total: number;
+  cash_refunds_total: number;
+  sales_count: number;
+  opened_at: string;
+  closed_at: string | null;
+  closed_by_name?: string;
+  close_note?: string;
+}
+
+export type PosTenderMethod = 'cash' | 'card' | 'nasiya';
+
+export interface PosPayment {
+  id?: number;
+  method: PosTenderMethod;
+  amount: number;
+  tendered_amount: number;
+  change_amount: number;
+  created_at?: string;
+}
+
+export interface PosSaleItem {
+  id?: number;
+  product?: number | null;
+  product_name_uz: string;
+  product_name_ru?: string;
+  barcode?: string;
+  unit?: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+}
+
+export interface PosSale {
+  id: number;
+  code: string;
+  shift: number;
+  cashier: number;
+  cashier_name: string;
+  status: 'completed' | 'refunded';
+  payment_method: 'cash' | 'card' | 'nasiya' | 'split';
+  subtotal: number;
+  discount_percent: string | number;
+  discount_amount: number;
+  override_by_name?: string;
+  override_reason?: string;
+  total: number;
+  tendered_total: number;
+  change_amount: number;
+  refund_reason?: string;
+  refunded_by_name?: string;
+  refunded_at?: string | null;
+  created_at: string;
+  items: PosSaleItem[];
+  payments: PosPayment[];
+}
+
+// --- Phase 3: Nasiya Credit Ledger ---
+export interface CreditAccount {
+  id: number;
+  customer_name: string;
+  phone: string;
+  telegram_chat_id?: number | null;
+  credit_limit: number;
+  balance: number;
+  available_credit: number;
+  due_days: number;
+  next_due_date: string | null;
+  status_flag: 'clear' | 'ok' | 'due_soon' | 'overdue';
+  is_active: boolean;
+  notes?: string;
+  created_at?: string;
+}
+
+export interface CreditTransaction {
+  id: number;
+  account: number;
+  tx_type: 'debt_add' | 'repayment' | 'adjustment';
+  amount: number;
+  balance_after: number;
+  payment_method: string;
+  pos_sale_code?: string | null;
+  note: string;
+  created_by_name?: string;
+  override_by_name?: string;
+  created_at: string;
+}
+
+// --- Phase 5: Finance P&L & Dead Stock ---
+export interface FinancePnlSummary {
+  total_revenue: number;
+  pos_revenue: number;
+  click_collect_revenue: number;
+  pos_orders_count: number;
+  click_collect_orders_count: number;
+  cogs: number;
+  gross_profit: number;
+  margin_percent: number;
+  refunds_count: number;
+  refunds_total: number;
+  nasiya_issued: number;
+  nasiya_collected: number;
+  total_active_debt: number;
+  overdue_debt: number;
+  shift_discrepancy_net: number;
+  shift_discrepancy_count: number;
+  dead_stock_count: number;
+  dead_stock_frozen_value: number;
+}
+
+export interface FinanceDailyPoint {
+  date: string;
+  label: string;
+  pos_revenue: number;
+  online_revenue: number;
+  revenue: number;
+  cogs: number;
+  gross_profit: number;
+  orders_count: number;
+}
+
+export interface DeadStockItem {
+  product_id: number;
+  slug: string;
+  barcode?: string | null;
+  name_uz: string;
+  name_ru: string;
+  category_name_uz: string;
+  unit: string;
+  price: number;
+  cost_price: number;
+  available_stock: number;
+  frozen_value: number;
+  days_without_sale: number;
+}
+
+export interface FinancePnlReport {
+  range: string;
+  start_date: string;
+  end_date: string;
+  summary: FinancePnlSummary;
+  daily: FinanceDailyPoint[];
+  top_products: Array<{
+    product_id: number | null;
+    name_uz: string;
+    name_ru: string;
+    qty_sold: number;
+    revenue: number;
+  }>;
+  dead_stock: DeadStockItem[];
+}

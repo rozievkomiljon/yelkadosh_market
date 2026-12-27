@@ -13,6 +13,7 @@ from apps.catalog.models import Category, Product, StockBatch
 from apps.loyalty.models import CashbackTransaction, PromoCode
 from apps.loyalty.services import get_cashback_balance, record_cashback_transaction
 from apps.orders.models import Order, OrderItem, OrderSequence, PickupSlot
+from apps.procurement.models import Supplier
 
 
 def _render_product_svg(title: str, subtitle: str, bg_start: str, bg_end: str, accent: str, emoji: str) -> str:
@@ -379,7 +380,7 @@ class Command(BaseCommand):
 
             # 2. Products + SVG assets + StockBatches
             products_by_slug = {}
-            for pdata in PRODUCTS_DATA:
+            for idx, pdata in enumerate(PRODUCTS_DATA, start=1):
                 bg_start, bg_end, accent, emoji = pdata["theme"]
                 svg_path = svg_dir / f"{pdata['slug']}.svg"
                 if not svg_path.exists():
@@ -395,6 +396,9 @@ class Command(BaseCommand):
                         encoding="utf-8",
                     )
                 image_url = f"/static/catalog/products/{pdata['slug']}.svg"
+                default_barcode = f"4780000{idx:05d}1"
+                default_sku = f"YM-{idx:04d}"
+                default_cost = int(pdata["batches"][0][2]) if pdata.get("batches") else int(pdata["price"] * 0.72)
                 product, created = Product.objects.get_or_create(
                     slug=pdata["slug"],
                     defaults={
@@ -406,6 +410,9 @@ class Command(BaseCommand):
                         "unit": pdata["unit"],
                         "price": pdata["price"],
                         "old_price": pdata["old_price"],
+                        "cost_price": default_cost,
+                        "barcode": default_barcode,
+                        "sku": default_sku,
                         "is_flash_sale": pdata["is_flash_sale"],
                         "is_popular": pdata["is_popular"],
                         "image_url": image_url,
@@ -414,6 +421,19 @@ class Command(BaseCommand):
                         "is_active": True,
                     },
                 )
+                if not created:
+                    dirty_fields = []
+                    if not product.barcode:
+                        product.barcode = default_barcode
+                        dirty_fields.append("barcode")
+                    if not product.sku:
+                        product.sku = default_sku
+                        dirty_fields.append("sku")
+                    if product.cost_price == 0 and default_cost > 0:
+                        product.cost_price = default_cost
+                        dirty_fields.append("cost_price")
+                    if dirty_fields:
+                        product.save(update_fields=dirty_fields + ["updated_at"])
                 products_by_slug[pdata["slug"]] = product
 
                 if created or not product.batches.exists():
@@ -424,6 +444,23 @@ class Command(BaseCommand):
                             expiry_date=today + timedelta(days=days_offset),
                             cost_price=cost,
                         )
+
+            # 2b. Demo suppliers (idempotent)
+            for sdata in (
+                {
+                    "name": "Baraka Agro MChJ",
+                    "phone": "+998901001122",
+                    "contact_person": "Rustam Valiyev",
+                    "address": "Toshkent, Chorsu ulgurji bozori",
+                },
+                {
+                    "name": "Musaffo Sut Distribution",
+                    "phone": "+998901003344",
+                    "contact_person": "Dilshod Tursunov",
+                    "address": "Toshkent, Sergeli tumani",
+                },
+            ):
+                Supplier.objects.get_or_create(name=sdata["name"], defaults=sdata)
 
             # 3. Pickup Slots
             slots_by_code = {}

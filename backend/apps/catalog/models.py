@@ -31,6 +31,9 @@ class Product(models.Model):
     unit = models.CharField(max_length=32, default="dona")
     price = models.PositiveIntegerField()
     old_price = models.PositiveIntegerField(null=True, blank=True)
+    cost_price = models.PositiveIntegerField(default=0)
+    barcode = models.CharField(max_length=64, null=True, blank=True, unique=True, db_index=True)
+    sku = models.CharField(max_length=64, null=True, blank=True, unique=True, db_index=True)
     is_flash_sale = models.BooleanField(default=False, db_index=True)
     is_popular = models.BooleanField(default=False, db_index=True)
     image_url = models.CharField(max_length=500, blank=True, default="")
@@ -43,6 +46,15 @@ class Product(models.Model):
     class Meta:
         db_table = "catalog_products"
         ordering = ["-is_popular", "id"]
+
+    def save(self, *args, **kwargs):
+        if self.barcode is not None:
+            cleaned = self.barcode.strip()
+            self.barcode = cleaned or None
+        if self.sku is not None:
+            cleaned = self.sku.strip().upper()
+            self.sku = cleaned or None
+        super().save(*args, **kwargs)
 
     @property
     def discount_percent(self) -> int:
@@ -91,6 +103,7 @@ class StockBatch(models.Model):
     quantity = models.PositiveIntegerField()
     expiry_date = models.DateField(db_index=True)
     cost_price = models.PositiveIntegerField(default=0)
+    batch_code = models.CharField(max_length=64, blank=True, default="", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

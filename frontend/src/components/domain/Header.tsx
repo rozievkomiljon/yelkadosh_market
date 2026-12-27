@@ -58,10 +58,15 @@ export const Header: React.FC = () => {
             </NavLink>
           ))}
           {isStaff && (
-            <NavLink to="/admin" className={linkClass}>
-              <Shield className="mr-1.5 h-4 w-4 text-brand-amber" />
-              {t.nav.admin}
-            </NavLink>
+            <>
+              <NavLink to="/pos" className={linkClass}>
+                {t.pos.title}
+              </NavLink>
+              <NavLink to="/admin" className={linkClass}>
+                <Shield className="mr-1.5 h-4 w-4 text-brand-amber" />
+                {t.nav.admin}
+              </NavLink>
+            </>
           )}
         </nav>
 
