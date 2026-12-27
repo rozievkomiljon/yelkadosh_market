@@ -78,6 +78,13 @@ class PosSale(models.Model):
         on_delete=models.SET_NULL,
         related_name="customer_pos_sales",
     )
+    credit_account = models.ForeignKey(
+        "nasiya.CreditAccount",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="pos_sales",
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.COMPLETED, db_index=True)
     payment_method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
     subtotal = models.PositiveBigIntegerField(default=0)

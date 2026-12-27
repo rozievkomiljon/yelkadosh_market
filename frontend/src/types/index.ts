@@ -425,3 +425,34 @@ export interface PosSale {
   items: PosSaleItem[];
   payments: PosPayment[];
 }
+
+// --- Phase 3: Nasiya Credit Ledger ---
+export interface CreditAccount {
+  id: number;
+  customer_name: string;
+  phone: string;
+  telegram_chat_id?: number | null;
+  credit_limit: number;
+  balance: number;
+  available_credit: number;
+  due_days: number;
+  next_due_date: string | null;
+  status_flag: 'clear' | 'ok' | 'due_soon' | 'overdue';
+  is_active: boolean;
+  notes?: string;
+  created_at?: string;
+}
+
+export interface CreditTransaction {
+  id: number;
+  account: number;
+  tx_type: 'debt_add' | 'repayment' | 'adjustment';
+  amount: number;
+  balance_after: number;
+  payment_method: string;
+  pos_sale_code?: string | null;
+  note: string;
+  created_by_name?: string;
+  override_by_name?: string;
+  created_at: string;
+}

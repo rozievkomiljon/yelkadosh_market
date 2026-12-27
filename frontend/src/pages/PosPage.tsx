@@ -112,13 +112,26 @@ export const PosPage: React.FC = () => {
     enabled: isStaff && searchOpen,
   });
 
+  const { data: creditAccounts = [] } = useQuery({
+    queryKey: ['pos-nasiya-accounts'],
+    queryFn: () => api.getNasiyaAccounts(),
+    enabled: isStaff && payOpen && payMode === 'nasiya',
+  });
+
+  const selectedCreditAccount = creditAccounts.find((a) => String(a.id) === creditAccountId) || null;
+
   const subtotal = useMemo(
     () => cart.reduce((sum, line) => sum + line.product.price * line.quantity, 0),
     [cart],
   );
   const discountAmount = Math.min(subtotal, Math.round((subtotal * discountPercent) / 100));
   const total = Math.max(0, subtotal - discountAmount);
-  const needsOwnerPin = !isOwner && discountPercent > 10;
+  const needsOwnerPin =
+    !isOwner &&
+    (discountPercent > 10 ||
+      (payMode === 'nasiya' &&
+        selectedCreditAccount !== null &&
+        selectedCreditAccount.balance + total > selectedCreditAccount.credit_limit));
 
   const addProductToCart = useCallback((product: Product) => {
     setCart((prev) => {
@@ -705,15 +718,33 @@ export const PosPage: React.FC = () => {
           )}
 
           {payMode === 'nasiya' && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold">{t.pos.selectCreditAccount} (ID)</label>
-              <input
-                type="number"
+            <div className="space-y-2">
+              <label className="mb-1 block text-xs font-semibold">{t.pos.selectCreditAccount}</label>
+              <select
                 value={creditAccountId}
                 onChange={(e) => setCreditAccountId(e.target.value)}
-                placeholder="Credit Account ID"
-                className="min-h-[44px] w-full rounded-xl border border-brand-border px-3 text-sm"
-              />
+                className="min-h-[44px] w-full rounded-xl border border-brand-border bg-white px-3 text-sm"
+              >
+                <option value="">—</option>
+                {creditAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.customer_name} ({acc.phone}) — Qarz: {formatSom(acc.balance, locale)} / Limit:{' '}
+                    {formatSom(acc.credit_limit, locale)}
+                  </option>
+                ))}
+              </select>
+              {selectedCreditAccount && (
+                <p
+                  className={`text-xs font-semibold tabular-nums ${
+                    selectedCreditAccount.balance + total > selectedCreditAccount.credit_limit
+                      ? 'text-red-700'
+                      : 'text-emerald-700'
+                  }`}
+                >
+                  Yangi qarz: {formatSom(selectedCreditAccount.balance + total, locale)} / Limit:{' '}
+                  {formatSom(selectedCreditAccount.credit_limit, locale)}
+                </p>
+              )}
             </div>
           )}
 

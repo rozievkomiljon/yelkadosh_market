@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "apps.catalog",
     "apps.procurement",
     "apps.pos",
+    "apps.nasiya",
     "apps.audit",
     "apps.loyalty",
     "apps.orders",
@@ -196,6 +197,7 @@ CASHBACK_EARN_RATE = 0.03
 LOW_STOCK_THRESHOLD = 5
 EXPIRING_SOON_DAYS = 3
 POS_STAFF_DISCOUNT_CAP_PERCENT = int(os.getenv("POS_STAFF_DISCOUNT_CAP_PERCENT", "10"))
+NASIYA_REMINDER_DAYS = int(os.getenv("NASIYA_REMINDER_DAYS", "2"))
 
 # Redis & Celery defaults
 REDIS_URL = os.getenv("REDIS_URL", "").strip()

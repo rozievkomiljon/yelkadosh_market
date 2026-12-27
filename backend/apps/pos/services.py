@@ -381,6 +381,7 @@ def create_pos_sale(
                 shift=shift,
                 cashier=cashier,
                 customer_id=customer_id,
+                credit_account_id=credit_account_id if nasiya_total > 0 else None,
                 status=PosSale.Status.COMPLETED,
                 payment_method=summary_method,
                 subtotal=subtotal,

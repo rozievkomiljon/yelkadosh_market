@@ -87,6 +87,33 @@ def scan_low_stock_task() -> dict:
 
 
 @shared_task
+def scan_nasiya_due_task() -> dict:
+    from apps.nasiya.services import get_due_and_overdue_accounts
+
+    summary = get_due_and_overdue_accounts()
+    flagged = summary["all_flagged"]
+    if not flagged:
+        return {"flagged_count": 0, "notification": {"status": "skipped", "reason": "no_due_nasiya"}}
+
+    owner_notify = _post_to_bot("nasiya_digest", summary)
+    customer_sent = 0
+    for acc in flagged:
+        chat_id = acc.get("telegram_chat_id")
+        if chat_id:
+            res = _post_to_bot("nasiya_reminder", acc)
+            if res.get("status") == "sent":
+                customer_sent += 1
+
+    return {
+        "flagged_count": len(flagged),
+        "overdue_count": summary["overdue_count"],
+        "due_soon_count": summary["due_soon_count"],
+        "customer_reminders_sent": customer_sent,
+        "notification": owner_notify,
+    }
+
+
+@shared_task
 def send_nightly_digest_task() -> dict:
     summary = get_owner_today_summary()
     notify_result = _post_to_bot("nightly_digest", summary)

@@ -12,6 +12,7 @@ api_v1_patterns = [
     path("", include("apps.catalog.urls")),
     path("", include("apps.procurement.urls")),
     path("", include("apps.pos.urls")),
+    path("", include("apps.nasiya.urls")),
     path("", include("apps.loyalty.urls")),
     path("", include("apps.orders.urls")),
     path("", include("apps.analytics.urls")),

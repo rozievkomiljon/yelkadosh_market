@@ -10,6 +10,8 @@ import type {
   CatalogImportResult,
   Category,
   CreateOrderPayload,
+  CreditAccount,
+  CreditTransaction,
   GoodsReceipt,
   GoodsReceiptItem,
   Order,
@@ -781,6 +783,41 @@ export const api = {
     return request<{ ok: boolean; detail: string }>('/owner/pos-pin/', {
       method: 'POST',
       body: { pin },
+    });
+  },
+
+  // Nasiya Credit Ledger
+  async getNasiyaAccounts(params: { search?: string; filter?: string } = {}): Promise<CreditAccount[]> {
+    const sp = new URLSearchParams();
+    if (params.search?.trim()) sp.set('search', params.search.trim());
+    if (params.filter && params.filter !== 'all') sp.set('filter', params.filter);
+    const qs = sp.toString();
+    const data = await request<unknown>(`/admin/nasiya/accounts/${qs ? `?${qs}` : ''}`);
+    return unwrapList<CreditAccount>(data);
+  },
+  createNasiyaAccount(payload: {
+    customer_name: string;
+    phone: string;
+    credit_limit: number;
+    due_days: number;
+    telegram_chat_id?: number | null;
+    notes?: string;
+  }): Promise<CreditAccount> {
+    return request<CreditAccount>('/admin/nasiya/accounts/', { method: 'POST', body: payload });
+  },
+  async getNasiyaTransactions(accountId: number): Promise<CreditTransaction[]> {
+    const data = await request<unknown>(`/admin/nasiya/accounts/${accountId}/transactions/`);
+    return unwrapList<CreditTransaction>(data);
+  },
+  repayNasiya(
+    accountId: number,
+    payload: { amount: number; payment_method: 'cash' | 'card' | 'transfer'; note?: string },
+    idempotencyKey: string,
+  ): Promise<{ account: CreditAccount; transaction: CreditTransaction }> {
+    return request(`/admin/nasiya/accounts/${accountId}/repay/`, {
+      method: 'POST',
+      body: payload,
+      headers: { 'Idempotency-Key': idempotencyKey },
     });
   },
 };
