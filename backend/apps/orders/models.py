@@ -47,6 +47,9 @@ class Order(models.Model):
         CANCELLED = "cancelled", "Bekor qilindi"
 
     class PaymentMethod(models.TextChoices):
+        CASH = "cash", "Olib ketishda naqd"
+        CARD = "card", "Olib ketishda karta"
+        NASIYA = "nasiya", "Nasiya (qarzga)"
         PICKUP = "pickup", "Do'konda to'lov"
         ONLINE = "online", "Onlayn to'lov"
 
@@ -82,8 +85,16 @@ class Order(models.Model):
     customer_name = models.CharField(max_length=150)
     customer_phone = models.CharField(max_length=32)
     pickup_slot = models.ForeignKey(PickupSlot, on_delete=models.PROTECT, related_name="orders")
+    pickup_date = models.DateField(null=True, blank=True, db_index=True)
+    credit_account = models.ForeignKey(
+        "nasiya.CreditAccount",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="orders",
+    )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.RECEIVED, db_index=True)
-    payment_method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.PICKUP)
+    payment_method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
     payment_status = models.CharField(max_length=16, choices=PaymentStatus.choices, default=PaymentStatus.PENDING)
     note = models.TextField(blank=True, default="")
     promo_code = models.CharField(max_length=32, blank=True, default="")

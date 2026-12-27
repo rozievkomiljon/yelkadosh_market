@@ -33,6 +33,8 @@ import type {
 import { getStoredLocale } from '../i18n';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
+export const ONLINE_PAYMENTS_ENABLED =
+  String(import.meta.env.VITE_ONLINE_PAYMENTS_ENABLED || 'false').toLowerCase() === 'true';
 
 const ACCESS_TOKEN_KEY = 'ym_access_token';
 const REFRESH_TOKEN_KEY = 'ym_refresh_token';
@@ -158,7 +160,11 @@ function normalizeStatus(raw: unknown): OrderStatus {
 }
 
 function normalizePaymentMethod(raw: unknown): PaymentMethod {
-  return String(raw ?? '').toLowerCase() === 'online' ? 'online' : 'pickup';
+  const value = String(raw ?? 'cash').toLowerCase();
+  if (value === 'online' || value === 'card' || value === 'nasiya' || value === 'cash' || value === 'pickup') {
+    return value;
+  }
+  return 'cash';
 }
 
 function normalizeUser(raw: Record<string, unknown>): User {
@@ -277,6 +283,11 @@ function normalizeOrder(raw: Record<string, unknown>): Order {
     customer_name: String(raw.customer_name ?? ''),
     customer_phone: String(raw.customer_phone ?? ''),
     pickup_slot: slotObj,
+    pickup_date: (raw.pickup_date as string | null | undefined) ?? null,
+    pickup_start_time: (raw.pickup_start_time as string | null | undefined) ?? slotObj?.start_time ?? null,
+    pickup_end_time: (raw.pickup_end_time as string | null | undefined) ?? slotObj?.end_time ?? null,
+    is_express: Boolean(raw.is_express ?? slotObj?.is_express),
+    credit_account: (raw.credit_account as number | null | undefined) ?? null,
     pickup_slot_label_uz: raw.pickup_slot_label_uz ? String(raw.pickup_slot_label_uz) : undefined,
     pickup_slot_label_ru: raw.pickup_slot_label_ru ? String(raw.pickup_slot_label_ru) : undefined,
     items: Array.isArray(raw.items)
@@ -599,8 +610,9 @@ export const api = {
     const data = await request<Record<string, unknown>>(`/products/${encodeURIComponent(slug)}/`);
     return normalizeProduct(data);
   },
-  async getPickupSlots(): Promise<PickupSlot[]> {
-    const data = await request<unknown>('/pickup-slots/', { auth: false });
+  async getPickupSlots(date?: string): Promise<PickupSlot[]> {
+    const qs = date ? `?date=${encodeURIComponent(date)}` : '';
+    const data = await request<unknown>(`/pickup-slots/${qs}`, { auth: false });
     return unwrapList<Record<string, unknown>>(data).map(normalizePickupSlot);
   },
 
@@ -657,19 +669,33 @@ export const api = {
   },
 
   // Admin
-  async getAdminOrders(params: { status?: OrderStatus | ''; pickup_slot?: string } = {}): Promise<Order[]> {
+  async getAdminOrders(
+    params: { status?: OrderStatus | ''; pickup_slot?: string; date?: string; payment_method?: string } = {},
+  ): Promise<Order[]> {
     const sp = new URLSearchParams();
     if (params.status) sp.set('status', params.status);
     if (params.pickup_slot) sp.set('pickup_slot', params.pickup_slot);
+    if (params.date) sp.set('date', params.date);
+    if (params.payment_method) sp.set('payment_method', params.payment_method);
     const qs = sp.toString();
     const data = await request<unknown>(`/admin/orders/${qs ? `?${qs}` : ''}`);
     return unwrapList<Record<string, unknown>>(data).map(normalizeOrder);
   },
-  async transitionOrder(code: string, target_status: OrderStatus, reason?: string): Promise<Order> {
+  async transitionOrder(
+    code: string,
+    target_status: OrderStatus,
+    reason?: string,
+    options?: { settlement_method?: 'cash' | 'card' | 'nasiya'; credit_account_id?: number; owner_pin?: string },
+  ): Promise<Order> {
     const cleanCode = encodeURIComponent(code.replace(/^#/, ''));
+    const body: Record<string, unknown> = { target_status };
+    if (reason) body.reason = reason;
+    if (options?.settlement_method) body.settlement_method = options.settlement_method;
+    if (options?.credit_account_id) body.credit_account_id = options.credit_account_id;
+    if (options?.owner_pin) body.owner_pin = options.owner_pin;
     const data = await request<Record<string, unknown>>(`/admin/orders/${cleanCode}/transition/`, {
       method: 'POST',
-      body: reason ? { target_status, reason } : { target_status },
+      body,
     });
     return normalizeOrder(data);
   },

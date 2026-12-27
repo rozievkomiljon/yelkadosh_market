@@ -39,6 +39,16 @@ class OrderPaymentInitiateView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, code: str):
+        if not getattr(settings, "ONLINE_PAYMENTS_ENABLED", False):
+            return Response(
+                {
+                    "detail": tr(
+                        "Onlayn to'lovlar hozircha o'chirilgan. Iltimos, do'konda naqd yoki karta bilan to'lang.",
+                        "Онлайн-оплата временно отключена. Пожалуйста, оплатите при самовывозе.",
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         norm = normalize_order_code(code)
         token = (request.data.get("tracking_token") or request.query_params.get("token") or "").strip()
         order = Order.objects.filter(code=norm).first()

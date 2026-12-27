@@ -191,6 +191,7 @@ OWNER_TELEGRAM_IDS = [
     for item in env_list("OWNER_TELEGRAM_IDS", "")
     if item.lstrip("-").isdigit()
 ]
+ONLINE_PAYMENTS_ENABLED = env_bool("ONLINE_PAYMENTS_ENABLED", False)
 PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock")
 PAYMENT_SANDBOX = env_bool("PAYMENT_SANDBOX", False)
 PAYMENT_SANDBOX_SECRET = os.getenv("PAYMENT_SANDBOX_SECRET", "dev-sandbox-webhook-secret").strip()
