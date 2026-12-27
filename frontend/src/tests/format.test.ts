@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   calcCartTotals,
   formatDateUz,
+  formatElapsedMinutes,
   formatNumberSpaces,
   formatSom,
+  getDaysUntilExpiry,
   getDiscountPercent,
   getEffectivePrice,
   getOriginalPrice,
+  getQuickDiscountPreview,
   normalizeCode,
 } from '../lib/format';
 import type { CartItem, Product } from '../types';
@@ -127,5 +130,47 @@ describe('calcCartTotals', () => {
     expect(res.cashbackUsed).toBe(0);
     expect(res.total).toBe(0);
     expect(res.itemsCount).toBe(0);
+  });
+});
+
+describe('automation utilities', () => {
+  it('computes days until expiry relative to given date', () => {
+    const now = new Date(2026, 11, 27, 9, 0, 0);
+    expect(getDaysUntilExpiry('2026-12-27', now)).toBe(0);
+    expect(getDaysUntilExpiry('2026-12-29', now)).toBe(2);
+    expect(getDaysUntilExpiry('2026-12-25', now)).toBe(-2);
+    expect(getDaysUntilExpiry(null, now)).toBeNull();
+  });
+
+  it('computes elapsed wait timer labels and urgency', () => {
+    const nowMs = new Date('2026-12-27T10:00:00Z').getTime();
+    expect(formatElapsedMinutes('2026-12-27T09:55:00Z', nowMs)).toEqual({
+      minutes: 5,
+      label: '5m',
+      urgency: 'normal',
+    });
+    expect(formatElapsedMinutes('2026-12-27T09:42:00Z', nowMs)).toEqual({
+      minutes: 18,
+      label: '18m',
+      urgency: 'warning',
+    });
+    expect(formatElapsedMinutes('2026-12-27T09:20:00Z', nowMs)).toEqual({
+      minutes: 40,
+      label: '40m',
+      urgency: 'critical',
+    });
+  });
+
+  it('computes quick -25% discount preview accurately', () => {
+    expect(getQuickDiscountPreview(20000, 25)).toEqual({
+      oldPrice: 20000,
+      newPrice: 15000,
+      saving: 5000,
+    });
+    expect(getQuickDiscountPreview(14000, 25)).toEqual({
+      oldPrice: 14000,
+      newPrice: 10500,
+      saving: 3500,
+    });
   });
 });

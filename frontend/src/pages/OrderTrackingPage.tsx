@@ -3,7 +3,9 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   Phone,
   RefreshCw,
@@ -15,7 +17,7 @@ import { api, ApiError } from '../lib/api';
 import { useI18n } from '../i18n';
 import { useCart } from '../lib/cart';
 import { useToast } from '../lib/toast';
-import { formatDateTimeUz, formatSom } from '../lib/format';
+import { formatDateTimeUz, formatSom, formatTimeOnly } from '../lib/format';
 import { Badge, Button, QrCard, Skeleton, StatusStepper } from '../components/ui';
 
 export const OrderTrackingPage: React.FC = () => {
@@ -27,13 +29,21 @@ export const OrderTrackingPage: React.FC = () => {
   const { showToast } = useToast();
   const botUsername = import.meta.env.VITE_BOT_USERNAME || 'yelkadosh_market_bot';
 
-  const { data: order, isLoading, isError, error } = useQuery({
+  const {
+    data: order,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    dataUpdatedAt,
+    refetch,
+  } = useQuery({
     queryKey: ['order', code, token],
     queryFn: () => api.getOrder(code, token),
     enabled: Boolean(code),
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (status && ['pending', 'preparing', 'ready'].includes(status)) {
+      if (status && ['received', 'preparing', 'ready'].includes(status)) {
         return 5000;
       }
       return false;
@@ -45,7 +55,10 @@ export const OrderTrackingPage: React.FC = () => {
     onSuccess: (res) => {
       if (res.items && res.items.length > 0) {
         loadReorderItems(res.items);
-        showToast(t.cart.reordered, 'success');
+        showToast(
+          res.warnings.length > 0 ? t.cart.reorderPartial : t.cart.reordered,
+          res.warnings.length > 0 ? 'warning' : 'success',
+        );
       } else {
         showToast(t.common.empty, 'warning');
       }
@@ -55,11 +68,20 @@ export const OrderTrackingPage: React.FC = () => {
     },
   });
 
+  const handleCopyCode = async (displayCode: string) => {
+    try {
+      await navigator.clipboard.writeText(displayCode);
+    } catch {
+      // Ignore clipboard failures
+    }
+    showToast(t.orders.codeCopied, 'success');
+  };
+
   if (isLoading) {
     return (
       <div className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6 lg:px-8">
         <Skeleton className="h-10 w-56" />
-        <Skeleton className="h-28 w-full rounded-2xl" />
+        <Skeleton className="h-32 w-full rounded-2xl" />
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
           <Skeleton className="h-80 rounded-2xl md:col-span-5" />
           <Skeleton className="h-80 rounded-2xl md:col-span-7" />
@@ -82,7 +104,7 @@ export const OrderTrackingPage: React.FC = () => {
     );
   }
 
-  const isActive = ['pending', 'preparing', 'ready'].includes(order.status);
+  const isActive = ['received', 'preparing', 'ready'].includes(order.status);
   const displayCode = order.code.startsWith('#') ? order.code : `#${order.code}`;
   const cleanCode = order.code.replace(/^#/, '');
   const qrValue = order.qr_payload || `YM-ORDER:${cleanCode}${token ? `:${token}` : ''}`;
@@ -101,10 +123,18 @@ export const OrderTrackingPage: React.FC = () => {
           <p className="text-xs font-bold uppercase tracking-wider text-brand-body">
             {t.orders.title}
           </p>
-          <div className="mt-1 flex flex-wrap items-center gap-3">
+          <div className="mt-1 flex flex-wrap items-center gap-2.5">
             <h1 className="font-mono text-2xl font-extrabold text-brand-ink tabular-nums sm:text-3xl">
               {displayCode}
             </h1>
+            <button
+              type="button"
+              onClick={() => void handleCopyCode(displayCode)}
+              aria-label={t.common.copy}
+              className="touch-target inline-flex h-10 w-10 items-center justify-center rounded-xl border border-brand-border bg-white text-slate-500 transition-colors hover:border-brand-green hover:text-brand-green-hover"
+            >
+              <Copy className="h-4 w-4" />
+            </button>
             {isActive && (
               <Badge
                 variant="success"
@@ -114,12 +144,26 @@ export const OrderTrackingPage: React.FC = () => {
               </Badge>
             )}
           </div>
-          <p className="mt-1 text-xs text-slate-500 tabular-nums">
-            {formatDateTimeUz(order.created_at, locale)}
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 tabular-nums">
+            <span>{formatDateTimeUz(order.created_at, locale)}</span>
+            {dataUpdatedAt > 0 && (
+              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                {t.orders.lastUpdated}: {formatTimeOnly(dataUpdatedAt)}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            isLoading={isFetching && !isLoading}
+            onClick={() => void refetch()}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            {t.orders.refreshNow}
+          </Button>
           <Button
             variant="outline"
             isLoading={reorderMutation.isPending}
@@ -136,6 +180,14 @@ export const OrderTrackingPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Telegram subscription status */}
+      {order.telegram_subscribed && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-brand-green-soft px-4 py-2.5 text-xs font-semibold text-emerald-900">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-green" />
+          <span>{t.orders.telegramSubscribed}</span>
+        </div>
+      )}
+
       {/* Live Status Stepper */}
       <div className="rounded-3xl border border-brand-border bg-white p-5 shadow-card sm:p-6">
         <StatusStepper status={order.status} cancelReason={order.cancel_reason} />
@@ -149,7 +201,7 @@ export const OrderTrackingPage: React.FC = () => {
             code={displayCode}
             title={t.orders.qrTitle}
             subtitle={t.orders.qrSubtitle}
-            size={180}
+            size={184}
           />
 
           <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card space-y-3">
@@ -197,7 +249,7 @@ export const OrderTrackingPage: React.FC = () => {
         </div>
 
         {/* Order items */}
-        <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card md:col-span-7 flex flex-col">
+        <div className="flex flex-col rounded-2xl border border-brand-border bg-white p-5 shadow-card md:col-span-7">
           <h2 className="mb-4 font-display text-base font-bold text-brand-ink">
             {t.orders.itemsTitle}
           </h2>
@@ -205,7 +257,7 @@ export const OrderTrackingPage: React.FC = () => {
             {order.items.map((item, idx) => (
               <div key={item.id ?? `${item.product_id}-${idx}`} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm text-brand-ink">
+                  <p className="text-sm font-semibold text-brand-ink">
                     {pick(item.product_name_uz, item.product_name_ru)}
                   </p>
                   <p className="text-xs text-brand-body tabular-nums">
@@ -220,7 +272,7 @@ export const OrderTrackingPage: React.FC = () => {
             ))}
           </div>
 
-          <div className="mt-auto border-t border-brand-border pt-4 space-y-2 text-sm">
+          <div className="mt-auto space-y-2 border-t border-brand-border pt-4 text-sm">
             <div className="flex justify-between text-brand-body">
               <span>{t.cart.subtotal}</span>
               <span className="tabular-nums">{formatSom(order.subtotal, locale)}</span>

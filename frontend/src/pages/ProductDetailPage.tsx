@@ -10,6 +10,7 @@ import { useToast } from '../lib/toast';
 import {
   formatDateUz,
   formatSom,
+  getDaysUntilExpiry,
   getDiscountPercent,
   getEffectivePrice,
   getOriginalPrice,
@@ -98,6 +99,9 @@ export const ProductDetailPage: React.FC = () => {
   const effectivePrice = getEffectivePrice(product);
   const originalPrice = getOriginalPrice(product);
   const discountPercent = getDiscountPercent(product);
+  const savings = originalPrice ? originalPrice - effectivePrice : 0;
+  const daysToExpiry = getDaysUntilExpiry(product.nearest_expiry_date);
+  const isExpiringSoon = daysToExpiry !== null && daysToExpiry >= 0 && daysToExpiry <= 3;
   const stockBadge = getStockBadgeInfo(product.stock, t.stock);
   const qty = getQuantity(product.id);
 
@@ -178,14 +182,32 @@ export const ProductDetailPage: React.FC = () => {
                 {formatSom(originalPrice, locale)}
               </span>
             )}
+            {savings > 0 && (
+              <Badge variant="success" className="tabular-nums">
+                {t.stock.saveAmount}: {formatSom(savings, locale)}
+              </Badge>
+            )}
           </div>
 
           {product.nearest_expiry_date && (
-            <div className="mt-5 flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-brand-amber-soft px-4 py-3 text-sm font-medium text-amber-950">
-              <Calendar className="h-5 w-5 shrink-0 text-amber-700" />
+            <div
+              className={`mt-5 flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm font-medium ${
+                isExpiringSoon && daysToExpiry === 0
+                  ? 'border-red-200 bg-brand-danger-soft text-red-950'
+                  : 'border-amber-200 bg-brand-amber-soft text-amber-950'
+              }`}
+            >
+              <Calendar className="h-5 w-5 shrink-0" />
               <span>
                 {t.product.expiryInfo}:{' '}
                 <strong>{formatDateUz(product.nearest_expiry_date, locale)}</strong>
+                {isExpiringSoon && (
+                  <strong className="ml-1.5">
+                    ({daysToExpiry === 0
+                      ? t.stock.expiresToday
+                      : `${daysToExpiry} ${t.stock.expiresInDays}`})
+                  </strong>
+                )}
               </span>
             </div>
           )}
@@ -197,6 +219,8 @@ export const ProductDetailPage: React.FC = () => {
                   value={qty}
                   max={product.stock}
                   fullWidth
+                  decrementLabel={t.orders.qtyDec}
+                  incrementLabel={t.orders.qtyInc}
                   onChange={(next) => setQuantity(product.id, next)}
                 />
               ) : (

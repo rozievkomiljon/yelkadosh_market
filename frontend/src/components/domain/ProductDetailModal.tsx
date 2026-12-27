@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n';
 import {
   formatDateUz,
   formatSom,
+  getDaysUntilExpiry,
   getDiscountPercent,
   getEffectivePrice,
   getOriginalPrice,
@@ -49,6 +50,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const effectivePrice = getEffectivePrice(product);
   const originalPrice = getOriginalPrice(product);
   const discountPercent = getDiscountPercent(product);
+  const savings = originalPrice ? originalPrice - effectivePrice : 0;
+  const daysToExpiry = getDaysUntilExpiry(product.nearest_expiry_date);
+  const isExpiringSoon = daysToExpiry !== null && daysToExpiry >= 0 && daysToExpiry <= 3;
   const stockBadge = getStockBadgeInfo(product.stock, t.stock);
   const qty = getQuantity(product.id);
 
@@ -93,6 +97,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <QtyStepper
                 value={qty}
                 max={product.stock}
+                decrementLabel={t.orders.qtyDec}
+                incrementLabel={t.orders.qtyInc}
                 onChange={(next) => setQuantity(product.id, next)}
               />
             ) : (
@@ -166,11 +172,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             )}
           </div>
 
+          {savings > 0 && (
+            <p className="text-xs font-bold text-emerald-700 tabular-nums">
+              {t.stock.saveAmount}: {formatSom(savings, locale)}
+            </p>
+          )}
+
           {product.nearest_expiry_date && (
-            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-brand-amber-soft px-3 py-2 text-xs font-medium text-amber-900">
+            <div
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
+                isExpiringSoon && daysToExpiry === 0
+                  ? 'border-red-200 bg-brand-danger-soft text-red-900'
+                  : 'border-amber-200 bg-brand-amber-soft text-amber-900'
+              }`}
+            >
               <Calendar className="h-4 w-4 shrink-0" />
               <span>
                 {t.product.expiryInfo}: <strong>{formatDateUz(product.nearest_expiry_date, locale)}</strong>
+                {isExpiringSoon && (
+                  <strong className="ml-1.5">
+                    ({daysToExpiry === 0
+                      ? t.stock.expiresToday
+                      : `${daysToExpiry} ${t.stock.expiresInDays}`})
+                  </strong>
+                )}
               </span>
             </div>
           )}
