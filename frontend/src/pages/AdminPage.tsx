@@ -43,6 +43,7 @@ import {
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
 import { ProcurementTab } from '../components/admin/ProcurementTab';
 import { NasiyaTab } from '../components/admin/NasiyaTab';
+import { FinancePnlPanel } from '../components/admin/FinancePnlPanel';
 
 type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
@@ -646,6 +647,7 @@ export const AdminPage: React.FC = () => {
       {/* Tab B: Owner Analytics Dashboard */}
       {tab === 'dashboard' && isOwner && (
         <div className="space-y-6">
+          <FinancePnlPanel />
           {dashLoading ? (
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (

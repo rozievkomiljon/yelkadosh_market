@@ -12,6 +12,7 @@ import type {
   CreateOrderPayload,
   CreditAccount,
   CreditTransaction,
+  FinancePnlReport,
   GoodsReceipt,
   GoodsReceiptItem,
   Order,
@@ -831,5 +832,28 @@ export const api = {
       method: 'POST',
       body: payload,
     });
+  },
+
+  // Finance P&L & Export
+  getFinancePnl(range: 'today' | '7d' | '30d'): Promise<FinancePnlReport> {
+    return request<FinancePnlReport>(`/admin/finance/pnl/?range=${range}`);
+  },
+  async downloadFinanceExport(range: 'today' | '7d' | '30d', fmt: 'csv' | 'xlsx'): Promise<void> {
+    const token = getAccessToken();
+    const res = await fetch(`${BASE_URL}/admin/finance/export/?range=${range}&fmt=${fmt}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new ApiError(localizedFallback(res.status), res.status);
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `yelkadosh-pnl-${range}.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   },
 };

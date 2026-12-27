@@ -456,3 +456,67 @@ export interface CreditTransaction {
   override_by_name?: string;
   created_at: string;
 }
+
+// --- Phase 5: Finance P&L & Dead Stock ---
+export interface FinancePnlSummary {
+  total_revenue: number;
+  pos_revenue: number;
+  click_collect_revenue: number;
+  pos_orders_count: number;
+  click_collect_orders_count: number;
+  cogs: number;
+  gross_profit: number;
+  margin_percent: number;
+  refunds_count: number;
+  refunds_total: number;
+  nasiya_issued: number;
+  nasiya_collected: number;
+  total_active_debt: number;
+  overdue_debt: number;
+  shift_discrepancy_net: number;
+  shift_discrepancy_count: number;
+  dead_stock_count: number;
+  dead_stock_frozen_value: number;
+}
+
+export interface FinanceDailyPoint {
+  date: string;
+  label: string;
+  pos_revenue: number;
+  online_revenue: number;
+  revenue: number;
+  cogs: number;
+  gross_profit: number;
+  orders_count: number;
+}
+
+export interface DeadStockItem {
+  product_id: number;
+  slug: string;
+  barcode?: string | null;
+  name_uz: string;
+  name_ru: string;
+  category_name_uz: string;
+  unit: string;
+  price: number;
+  cost_price: number;
+  available_stock: number;
+  frozen_value: number;
+  days_without_sale: number;
+}
+
+export interface FinancePnlReport {
+  range: string;
+  start_date: string;
+  end_date: string;
+  summary: FinancePnlSummary;
+  daily: FinanceDailyPoint[];
+  top_products: Array<{
+    product_id: number | null;
+    name_uz: string;
+    name_ru: string;
+    qty_sold: number;
+    revenue: number;
+  }>;
+  dead_stock: DeadStockItem[];
+}
