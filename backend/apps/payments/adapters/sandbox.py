@@ -38,7 +38,10 @@ class SandboxAdapter(PaymentAdapter):
 
         code = normalize_order_code(request.data.get("order_code", ""))
         external_id = str(request.data.get("external_id") or "").strip()
-        amount = int(request.data.get("amount") or 0)
+        try:
+            amount = int(request.data.get("amount") or 0)
+        except (ValueError, TypeError):
+            return {"detail": "Invalid amount."}, 400
         order = Order.objects.filter(code=code).first()
         if not order:
             return {"detail": "Order not found."}, 404

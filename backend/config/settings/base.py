@@ -159,6 +159,20 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.AllowAny",
     ),
+    "DEFAULT_THROTTLE_CLASSES": (
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ),
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.getenv("THROTTLE_ANON_RATE", "120/min"),
+        "user": os.getenv("THROTTLE_USER_RATE", "300/min"),
+        "auth_login": os.getenv("THROTTLE_AUTH_LOGIN_RATE", "15/min"),
+        "otp_request": os.getenv("THROTTLE_OTP_REQUEST_RATE", "5/min"),
+        "otp_verify": os.getenv("THROTTLE_OTP_VERIFY_RATE", "10/min"),
+        "promo_validate": os.getenv("THROTTLE_PROMO_RATE", "20/min"),
+        "order_create": os.getenv("THROTTLE_ORDER_CREATE_RATE", "20/min"),
+        "payment_webhook": os.getenv("THROTTLE_WEBHOOK_RATE", "120/min"),
+    },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "apps.core.exceptions.localized_exception_handler",
     "DEFAULT_PAGINATION_CLASS": None,

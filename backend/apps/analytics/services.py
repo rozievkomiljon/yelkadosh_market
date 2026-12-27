@@ -400,23 +400,34 @@ def get_finance_pnl(range_key: str = "today", start_str: str | None = None, end_
     }
 
 
+def _safe_spreadsheet_cell(value):
+    """Neutralize CSV/Excel formula injection (OWASP CWE-1236)."""
+    if isinstance(value, str) and value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
+def _safe_row(values):
+    return [_safe_spreadsheet_cell(v) for v in values]
+
+
 def export_finance_pnl_csv(pnl: dict) -> bytes:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["Yelkadosh Market — P&L Report", f"{pnl['start_date']} .. {pnl['end_date']}"])
+    writer.writerow(_safe_row(["Yelkadosh Market — P&L Report", f"{pnl['start_date']} .. {pnl['end_date']}"]))
     writer.writerow([])
     writer.writerow(["Ko'rsatkich", "Qiymat"])
     for k, v in pnl["summary"].items():
-        writer.writerow([k, v])
+        writer.writerow(_safe_row([k, v]))
     writer.writerow([])
     writer.writerow(["Sana", "POS Tushum", "Click&Collect Tushum", "Jami Tushum", "COGS", "Yalpi Foyda", "Buyurtmalar"])
     for d in pnl["daily"]:
-        writer.writerow([d["date"], d["pos_revenue"], d["online_revenue"], d["revenue"], d["cogs"], d["gross_profit"], d["orders_count"]])
+        writer.writerow(_safe_row([d["date"], d["pos_revenue"], d["online_revenue"], d["revenue"], d["cogs"], d["gross_profit"], d["orders_count"]]))
     writer.writerow([])
     writer.writerow(["O'lik zaxira (Dead Stock)"])
     writer.writerow(["Mahsulot", "Shtrix-kod", "Qoldiq", "Tannarx", "Muzlatilgan kapital"])
     for item in pnl["dead_stock"]:
-        writer.writerow([item["name_uz"], item["barcode"] or "", item["available_stock"], item["cost_price"], item["frozen_value"]])
+        writer.writerow(_safe_row([item["name_uz"], item["barcode"] or "", item["available_stock"], item["cost_price"], item["frozen_value"]]))
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
@@ -424,26 +435,26 @@ def export_finance_pnl_xlsx(pnl: dict) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "P&L Summary"
-    ws.append(["Yelkadosh Market — P&L Report", f"{pnl['start_date']} .. {pnl['end_date']}"])
+    ws.append(_safe_row(["Yelkadosh Market — P&L Report", f"{pnl['start_date']} .. {pnl['end_date']}"]))
     ws.append([])
     ws.append(["Metric", "Value"])
     for k, v in pnl["summary"].items():
-        ws.append([k, v])
+        ws.append(_safe_row([k, v]))
 
     ws_daily = wb.create_sheet("Daily")
     ws_daily.append(["Date", "POS Revenue", "Click&Collect Revenue", "Total Revenue", "COGS", "Gross Profit", "Orders"])
     for d in pnl["daily"]:
-        ws_daily.append([d["date"], d["pos_revenue"], d["online_revenue"], d["revenue"], d["cogs"], d["gross_profit"], d["orders_count"]])
+        ws_daily.append(_safe_row([d["date"], d["pos_revenue"], d["online_revenue"], d["revenue"], d["cogs"], d["gross_profit"], d["orders_count"]]))
 
     ws_top = wb.create_sheet("Top Products")
     ws_top.append(["Product (UZ)", "Product (RU)", "Qty Sold", "Revenue"])
     for p in pnl["top_products"]:
-        ws_top.append([p["name_uz"], p["name_ru"], p["qty_sold"], p["revenue"]])
+        ws_top.append(_safe_row([p["name_uz"], p["name_ru"], p["qty_sold"], p["revenue"]]))
 
     ws_dead = wb.create_sheet("Dead Stock")
     ws_dead.append(["Product", "Barcode", "Stock", "Cost Price", "Frozen Value"])
     for item in pnl["dead_stock"]:
-        ws_dead.append([item["name_uz"], item["barcode"] or "", item["available_stock"], item["cost_price"], item["frozen_value"]])
+        ws_dead.append(_safe_row([item["name_uz"], item["barcode"] or "", item["available_stock"], item["cost_price"], item["frozen_value"]]))
 
     buf = io.BytesIO()
     wb.save(buf)

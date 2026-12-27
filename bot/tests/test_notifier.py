@@ -282,3 +282,8 @@ def test_format_order_created_and_status_with_pickup_window_and_payment() -> Non
 
     st_text = format_order_status_changed({**payload, "status": "ready"}, lang="uz")
     assert "2026-12-27 · 17:00–18:00" in st_text
+
+    # Verify user note HTML injection is strictly escaped
+    xss_text, _ = format_order_created({**payload, "note": "<script>alert(1)</script>"}, lang="uz")
+    assert "<script>" not in xss_text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in xss_text

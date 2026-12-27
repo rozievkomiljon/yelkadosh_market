@@ -3,6 +3,7 @@ import hmac
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.core.exceptions import LocalizedForbidden, LocalizedNotFound
@@ -52,6 +53,8 @@ class PickupSlotListView(APIView):
 
 class OrderCreateView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "order_create"
 
     def post(self, request):
         serializer = OrderCreateSerializer(data=request.data)

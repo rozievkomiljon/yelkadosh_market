@@ -3,8 +3,10 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from rest_framework.exceptions import Throttled
 
 from apps.audit.services import log_audit
 from apps.catalog.models import Product, StockBatch
@@ -35,10 +37,30 @@ def _notify_owner_alert(payload: dict) -> None:
     transaction.on_commit(_send)
 
 
+PIN_MAX_FAILED_ATTEMPTS = 5
+PIN_LOCKOUT_SECONDS = 900  # 15 minutes
+
+
+def _pin_fail_cache_key(actor) -> str:
+    actor_id = getattr(actor, "pk", None) or "anon"
+    return f"pos_pin_fails:{actor_id}"
+
+
 def verify_owner_override(*, actor, owner_pin: str = "", reason: str = "", action_label: str = "override"):
-    """Verify owner authority directly or via an active owner's hashed POS PIN."""
+    """Verify owner authority directly or via an active owner's hashed POS PIN with brute-force lockout."""
     if actor is not None and getattr(actor, "role", None) == "owner":
         return actor
+
+    fail_key = _pin_fail_cache_key(actor)
+    attempts = int(cache.get(fail_key) or 0)
+    if attempts >= PIN_MAX_FAILED_ATTEMPTS:
+        raise Throttled(
+            wait=PIN_LOCKOUT_SECONDS,
+            detail=tr(
+                "Juda ko'p noto'g'ri PIN kiritildi. 15 daqiqadan so'ng qayta urinib ko'ring.",
+                "Слишком много неверных попыток ввода PIN. Повторите через 15 минут.",
+            ),
+        )
 
     clean_pin = (owner_pin or "").strip()
     if not clean_pin:
@@ -53,8 +75,10 @@ def verify_owner_override(*, actor, owner_pin: str = "", reason: str = "", actio
     owners = User.objects.filter(role=User.Role.OWNER, is_active=True).exclude(pos_pin_hash="")
     for owner in owners:
         if owner.check_pos_pin(clean_pin):
+            cache.delete(fail_key)
             return owner
 
+    cache.set(fail_key, attempts + 1, timeout=PIN_LOCKOUT_SECONDS)
     raise LocalizedForbidden(
         tr("Do'kon egasi PIN kodi noto'g'ri.", "Неверный PIN-код владельца.")
     )
