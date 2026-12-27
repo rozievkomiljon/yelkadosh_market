@@ -15,6 +15,7 @@ api_v1_patterns = [
     path("", include("apps.nasiya.urls")),
     path("", include("apps.loyalty.urls")),
     path("", include("apps.orders.urls")),
+    path("", include("apps.payments.urls")),
     path("", include("apps.analytics.urls")),
     path("", include("apps.audit.urls")),
     path("internal/bot/", include("apps.notifications.urls")),

@@ -820,4 +820,16 @@ export const api = {
       headers: { 'Idempotency-Key': idempotencyKey },
     });
   },
+
+  // Online Payments (Click / Payme / Sandbox)
+  initiateOrderPayment(
+    code: string,
+    payload: { tracking_token?: string; provider?: 'click' | 'payme' | 'sandbox' } = {},
+  ): Promise<{ provider: string; order_code: string; amount: number; checkout_url: string }> {
+    const clean = encodeURIComponent(code.replace(/^#/, ''));
+    return request(`/payments/orders/${clean}/initiate/`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
 };

@@ -239,6 +239,34 @@ export const OrderTrackingPage: React.FC = () => {
                   {order.payment_method === 'online' ? t.cart.payOnline : t.cart.payAtPickup}
                 </span>
               </div>
+              {order.payment_method === 'online' &&
+                order.payment_status !== 'paid' &&
+                order.status !== 'cancelled' && (
+                  <Button
+                    size="sm"
+                    className="w-full"
+                    leftIcon={<CreditCard className="h-4 w-4" />}
+                    onClick={() => {
+                      void api
+                        .initiateOrderPayment(order.code, { tracking_token: order.tracking_token })
+                        .then((res) => {
+                          if (res.checkout_url.startsWith('http')) {
+                            window.open(res.checkout_url, '_blank', 'noreferrer');
+                          } else {
+                            showToast(`To'lov (${res.provider}): ${res.checkout_url}`, 'info');
+                          }
+                        })
+                        .catch((err) =>
+                          showToast(
+                            err instanceof Error ? err.message : 'To‘lov provayderi sozlanmagan',
+                            'error',
+                          ),
+                        );
+                    }}
+                  >
+                    {locale === 'ru' ? 'Оплатить онлайн' : "Onlayn to'lash"}
+                  </Button>
+                )}
               {order.note && (
                 <div className="rounded-xl bg-brand-surface p-3 text-xs text-brand-body">
                   <strong className="text-brand-ink">{t.orders.note}:</strong> {order.note}
