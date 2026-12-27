@@ -6,6 +6,7 @@ import type {
   AuthResponse,
   CashbackSummary,
   CashbackTransaction,
+  CashShift,
   CatalogImportResult,
   Category,
   CreateOrderPayload,
@@ -16,6 +17,8 @@ import type {
   OrderStatus,
   PaymentMethod,
   PickupSlot,
+  PosSale,
+  PosTenderMethod,
   Product,
   ProductQueryParams,
   PromoValidationRequest,
@@ -731,6 +734,53 @@ export const api = {
     return request<CatalogImportResult>(`/admin/catalog/import/?mode=${mode}`, {
       method: 'POST',
       body: form,
+    });
+  },
+
+  // POS & Cash Shifts
+  getCurrentShift(): Promise<{ shift: CashShift | null }> {
+    return request<{ shift: CashShift | null }>('/pos/shifts/current/');
+  },
+  openShift(opening_cash: number): Promise<CashShift> {
+    return request<CashShift>('/pos/shifts/open/', {
+      method: 'POST',
+      body: { opening_cash },
+    });
+  },
+  closeShift(shiftId: number, actual_cash: number, close_note = ''): Promise<CashShift> {
+    return request<CashShift>(`/pos/shifts/${shiftId}/close/`, {
+      method: 'POST',
+      body: { actual_cash, close_note },
+    });
+  },
+  createPosSale(
+    payload: {
+      items: Array<{ product_id: number; quantity: number }>;
+      payments: Array<{ method: PosTenderMethod; amount: number; tendered_amount?: number }>;
+      discount_percent?: number;
+      owner_pin?: string;
+      override_reason?: string;
+      credit_account_id?: number | null;
+    },
+    idempotencyKey: string,
+  ): Promise<PosSale> {
+    return request<PosSale>('/pos/sales/', {
+      method: 'POST',
+      body: payload,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  },
+  refundPosSale(code: string, reason: string, owner_pin = ''): Promise<PosSale> {
+    const clean = encodeURIComponent(code.replace(/^#/, ''));
+    return request<PosSale>(`/pos/sales/${clean}/refund/`, {
+      method: 'POST',
+      body: { reason, owner_pin },
+    });
+  },
+  setOwnerPosPin(pin: string): Promise<{ ok: boolean; detail: string }> {
+    return request<{ ok: boolean; detail: string }>('/owner/pos-pin/', {
+      method: 'POST',
+      body: { pin },
     });
   },
 };

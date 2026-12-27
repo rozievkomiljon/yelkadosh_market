@@ -355,3 +355,73 @@ export interface CatalogImportResult {
   };
   rows: CatalogImportRow[];
 }
+
+// --- Phase 2: POS (Kassa) & Shifts ---
+export interface CashShift {
+  id: number;
+  cashier: number;
+  cashier_name: string;
+  status: 'open' | 'closed';
+  opening_cash: number;
+  expected_cash: number;
+  actual_cash: number | null;
+  discrepancy: number;
+  cash_sales_total: number;
+  card_sales_total: number;
+  nasiya_sales_total: number;
+  cash_repayments_total: number;
+  refunds_total: number;
+  cash_refunds_total: number;
+  sales_count: number;
+  opened_at: string;
+  closed_at: string | null;
+  closed_by_name?: string;
+  close_note?: string;
+}
+
+export type PosTenderMethod = 'cash' | 'card' | 'nasiya';
+
+export interface PosPayment {
+  id?: number;
+  method: PosTenderMethod;
+  amount: number;
+  tendered_amount: number;
+  change_amount: number;
+  created_at?: string;
+}
+
+export interface PosSaleItem {
+  id?: number;
+  product?: number | null;
+  product_name_uz: string;
+  product_name_ru?: string;
+  barcode?: string;
+  unit?: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+}
+
+export interface PosSale {
+  id: number;
+  code: string;
+  shift: number;
+  cashier: number;
+  cashier_name: string;
+  status: 'completed' | 'refunded';
+  payment_method: 'cash' | 'card' | 'nasiya' | 'split';
+  subtotal: number;
+  discount_percent: string | number;
+  discount_amount: number;
+  override_by_name?: string;
+  override_reason?: string;
+  total: number;
+  tendered_total: number;
+  change_amount: number;
+  refund_reason?: string;
+  refunded_by_name?: string;
+  refunded_at?: string | null;
+  created_at: string;
+  items: PosSaleItem[];
+  payments: PosPayment[];
+}
