@@ -40,6 +40,17 @@ type DrawerStep = 'cart' | 'checkout';
 
 const QUICK_NOTES_UZ = ['Kesilgan non', 'Pishganroq meva', 'Kichik paket'];
 const QUICK_NOTES_RU = ['Нарезанный хлеб', 'Спелые фрукты', 'Маленький пакет'];
+const PROMO_BONUS_THRESHOLD = 100_000;
+
+const COMPLEMENTARY_CATEGORIES: Record<string, string[]> = {
+  'sabzavot-meva': ['sut-mahsulotlari', 'non-pishiriq', 'gosht-parranda'],
+  'sut-mahsulotlari': ['non-pishiriq', 'shirinliklar', 'sabzavot-meva'],
+  'non-pishiriq': ['sut-mahsulotlari', 'shirinliklar', 'ichimliklar'],
+  'gosht-parranda': ['baqqollik', 'sabzavot-meva', 'ichimliklar'],
+  ichimliklar: ['shirinliklar', 'non-pishiriq', 'sabzavot-meva'],
+  baqqollik: ['gosht-parranda', 'sabzavot-meva', 'ichimliklar'],
+  shirinliklar: ['ichimliklar', 'sut-mahsulotlari', 'non-pishiriq'],
+};
 
 export const CartDrawer: React.FC = () => {
   const navigate = useNavigate();
@@ -61,6 +72,7 @@ export const CartDrawer: React.FC = () => {
 
   const [step, setStep] = useState<DrawerStep>('cart');
   const [pickupDay, setPickupDay] = useState<'today' | 'tomorrow'>('today');
+  const [upsellCategory, setUpsellCategory] = useState<string>('smart');
   const [promoInput, setPromoInput] = useState(promo?.code || '');
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState<string | null>(null);
@@ -102,16 +114,61 @@ export const CartDrawer: React.FC = () => {
     staleTime: 120_000,
   });
 
+  const recommendedCategories = useMemo<string[]>(() => {
+    const cartSlugs = new Set(items.map((i) => i.product.category_slug).filter(Boolean) as string[]);
+    const targets: string[] = [];
+    for (const slug of cartSlugs) {
+      for (const comp of COMPLEMENTARY_CATEGORIES[slug] || []) {
+        if (!targets.includes(comp)) targets.push(comp);
+      }
+    }
+    return targets;
+  }, [items]);
+
+  const upsellChipOptions = useMemo(() => {
+    const inCartIds = new Set(items.map((i) => i.product.id));
+    const seen = new Map<string, string>();
+    for (const p of catalogProducts) {
+      if (inCartIds.has(p.id) || p.stock <= 0 || !p.category_slug) continue;
+      if (!seen.has(p.category_slug)) {
+        seen.set(
+          p.category_slug,
+          pick(p.category_name_uz || p.category_slug, p.category_name_ru || p.category_slug),
+        );
+      }
+    }
+    const ordered: Array<{ slug: string; label: string }> = [];
+    for (const slug of recommendedCategories) {
+      const label = seen.get(slug);
+      if (label) {
+        ordered.push({ slug, label });
+        seen.delete(slug);
+      }
+    }
+    for (const [slug, label] of seen.entries()) {
+      ordered.push({ slug, label });
+    }
+    return ordered.slice(0, 4);
+  }, [catalogProducts, items, pick, recommendedCategories]);
+
   const upsellProducts = useMemo<Product[]>(() => {
     const inCartIds = new Set(items.map((i) => i.product.id));
-    const keywords = ['non', 'sut', 'tuxum', 'хлеб', 'молоко', 'яйц'];
     const candidates = catalogProducts.filter((p) => !inCartIds.has(p.id) && p.stock > 0);
-    const prioritized = candidates.filter((p) =>
+    if (upsellCategory !== 'smart') {
+      return candidates.filter((p) => p.category_slug === upsellCategory).slice(0, 4);
+    }
+    const compSet = new Set(recommendedCategories);
+    const keywords = ['non', 'sut', 'tuxum', 'хлеб', 'молоко', 'яйц'];
+    const byCategory = candidates.filter((p) => p.category_slug && compSet.has(p.category_slug));
+    const byKeyword = candidates.filter((p) =>
       keywords.some((kw) => `${p.name_uz} ${p.name_ru}`.toLowerCase().includes(kw)),
     );
-    const merged = [...prioritized, ...candidates.filter((p) => !prioritized.includes(p))];
+    const merged: Product[] = [];
+    for (const p of [...byCategory, ...byKeyword, ...candidates]) {
+      if (!merged.some((m) => m.id === p.id)) merged.push(p);
+    }
     return merged.slice(0, 4);
-  }, [catalogProducts, items]);
+  }, [catalogProducts, items, recommendedCategories, upsellCategory]);
 
   useEffect(() => {
     if (user) {
@@ -391,6 +448,45 @@ export const CartDrawer: React.FC = () => {
                 </div>
               )}
 
+              {/* Subtle Cashback / Promo Threshold Progress Bar */}
+              {(() => {
+                const progressPct = Math.min(100, Math.round((totals.subtotal / PROMO_BONUS_THRESHOLD) * 100));
+                const remaining = Math.max(0, PROMO_BONUS_THRESHOLD - totals.subtotal);
+                const unlocked = remaining === 0;
+                return (
+                  <div
+                    data-testid="cart-promo-progress"
+                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+                      unlocked
+                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-900'
+                        : 'border-amber-200/80 bg-amber-50/70 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Sparkles className={`h-3.5 w-3.5 shrink-0 ${unlocked ? 'text-brand-green' : 'text-brand-amber'}`} />
+                        {unlocked
+                          ? locale === 'ru'
+                            ? 'Бонус 3% и промокод YELKA10 активны!'
+                            : "3% keshbek va YELKA10 (-10%) tayyor!"
+                          : locale === 'ru'
+                            ? `Ещё ${formatSom(remaining, locale)} — YELKA10 и 3% кешбэк`
+                            : `Yana ${formatSom(remaining, locale)} — YELKA10 va 3% bonus`}
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums">{progressPct}%</span>
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/80">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          unlocked ? 'bg-brand-green' : 'bg-brand-amber'
+                        }`}
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Rich Item Cards */}
               <div className="space-y-2.5">
                 {items.map(({ product, quantity }) => {
@@ -529,14 +625,41 @@ export const CartDrawer: React.FC = () => {
                 {promoError && <p className="mt-2 text-xs font-medium text-brand-danger">{promoError}</p>}
               </section>
 
-              {/* Smart Upsell Strip */}
-              {upsellProducts.length > 0 && (
-                <section className="space-y-2">
+              {/* Smart Category-Based Upsell Strip */}
+              {(upsellProducts.length > 0 || upsellChipOptions.length > 0) && (
+                <section className="space-y-2" data-testid="cart-upsell-section">
                   <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    {locale === 'ru'
-                      ? 'Добавить к заказу: хлеб, молоко, яйца'
-                      : "Yana qo'shish: non, sut, tuxum"}
+                    {locale === 'ru' ? 'Рекомендуем к заказу' : 'Savatga mos qo‘shimchalar'}
                   </h4>
+                  {upsellChipOptions.length > 0 && (
+                    <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setUpsellCategory('smart')}
+                        className={`min-h-[30px] shrink-0 rounded-pill border px-2.5 text-[11px] font-bold transition-colors ${
+                          upsellCategory === 'smart'
+                            ? 'border-brand-ink bg-brand-ink text-white'
+                            : 'border-brand-border bg-white text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        {locale === 'ru' ? 'Подборка' : 'Tavsiya'}
+                      </button>
+                      {upsellChipOptions.map((chip) => (
+                        <button
+                          key={chip.slug}
+                          type="button"
+                          onClick={() => setUpsellCategory(chip.slug)}
+                          className={`min-h-[30px] shrink-0 rounded-pill border px-2.5 text-[11px] font-bold transition-colors ${
+                            upsellCategory === chip.slug
+                              ? 'border-brand-green bg-brand-green text-white'
+                              : 'border-brand-border bg-white text-slate-600 hover:border-brand-green'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
                     {upsellProducts.map((p) => (
                       <div

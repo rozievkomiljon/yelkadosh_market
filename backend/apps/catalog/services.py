@@ -1,6 +1,49 @@
+from django.core.cache import cache
 from django.db.models import IntegerField, Min, Q, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+BANNERS_CACHE_KEY = "catalog:active_banners:v1"
+BANNERS_CACHE_TTL = 120
+
+
+def invalidate_banners_cache() -> None:
+    cache.delete(BANNERS_CACHE_KEY)
+
+
+def get_active_banners_serialized() -> list[dict]:
+    """Return currently active banners, cached for 120s with exact date-window filtering."""
+    from .models import Banner
+    from .serializers import BannerSerializer
+
+    cached = cache.get(BANNERS_CACHE_KEY)
+    if cached is None:
+        qs = Banner.objects.filter(is_active=True).order_by("sort_order", "id")
+        cached = BannerSerializer(qs, many=True).data
+        cache.set(BANNERS_CACHE_KEY, list(cached), timeout=BANNERS_CACHE_TTL)
+
+    now = timezone.now()
+    visible: list[dict] = []
+    for item in cached:
+        starts_raw = item.get("starts_at")
+        ends_raw = item.get("ends_at")
+        if starts_raw:
+            starts_dt = parse_datetime(starts_raw) if isinstance(starts_raw, str) else starts_raw
+            if starts_dt is not None:
+                if timezone.is_naive(starts_dt):
+                    starts_dt = timezone.make_aware(starts_dt)
+                if starts_dt > now:
+                    continue
+        if ends_raw:
+            ends_dt = parse_datetime(ends_raw) if isinstance(ends_raw, str) else ends_raw
+            if ends_dt is not None:
+                if timezone.is_naive(ends_dt):
+                    ends_dt = timezone.make_aware(ends_dt)
+                if ends_dt < now:
+                    continue
+        visible.append(item)
+    return visible
 
 
 def annotate_products_queryset(qs):
@@ -53,6 +96,8 @@ def apply_product_filters(qs, params):
         qs = qs.order_by("price", "id")
     elif sort == "price_desc":
         qs = qs.order_by("-price", "id")
+    elif sort == "newest":
+        qs = qs.order_by("-created_at", "-id")
     elif sort == "discount":
         # Sort in Python when exact discount percentage ordering is requested, keeping stable base order.
         return sorted(

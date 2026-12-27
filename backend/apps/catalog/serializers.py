@@ -1,8 +1,43 @@
+import re
+
 from rest_framework import serializers
 
 from apps.core.i18n import tr
 
-from .models import Category, Product, StockBatch
+from .models import Banner, Category, Product, StockBatch
+
+HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def validate_safe_cta_url(value: str) -> str:
+    clean = (value or "").strip()
+    if not clean:
+        return "/catalog"
+    lower = clean.lower()
+    if lower.startswith("/") and not lower.startswith("//"):
+        return clean
+    if lower.startswith("https://") or lower.startswith("http://"):
+        return clean
+    raise serializers.ValidationError(
+        tr(
+            "Havola '/' yoki 'https://' bilan boshlanishi kerak.",
+            "Ссылка должна начинаться с '/' или 'https://'.",
+        )
+    )
+
+
+def validate_hex_color(value: str) -> str:
+    clean = (value or "").strip()
+    if not clean:
+        return "#ECFDF5"
+    if not HEX_COLOR_RE.match(clean):
+        raise serializers.ValidationError(
+            tr(
+                "Rang HEX formatida bo'lishi kerak (masalan: #ECFDF5).",
+                "Цвет должен быть в формате HEX (например: #ECFDF5).",
+            )
+        )
+    return clean.upper()
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -133,3 +168,89 @@ class AdminStockBatchCreateSerializer(serializers.Serializer):
                 tr("Sabab (reason) kiritilishi shart.", "Необходимо указать причину (reason).")
             )
         return value.strip()
+
+
+class BannerSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Banner
+        fields = (
+            "id",
+            "title_uz",
+            "title_ru",
+            "subtitle_uz",
+            "subtitle_ru",
+            "cta_text_uz",
+            "cta_text_ru",
+            "cta_url",
+            "desktop_image",
+            "mobile_image",
+            "bg_color",
+            "sort_order",
+            "starts_at",
+            "ends_at",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
+
+
+class BannerWriteSerializer(serializers.ModelSerializer):
+    desktop_image_file = serializers.FileField(write_only=True, required=False, allow_null=True)
+    mobile_image_file = serializers.FileField(write_only=True, required=False, allow_null=True)
+    reason = serializers.CharField(max_length=500, write_only=True, required=False, allow_blank=True, default="")
+
+    class Meta:
+        model = Banner
+        fields = (
+            "title_uz",
+            "title_ru",
+            "subtitle_uz",
+            "subtitle_ru",
+            "cta_text_uz",
+            "cta_text_ru",
+            "cta_url",
+            "desktop_image",
+            "mobile_image",
+            "desktop_image_file",
+            "mobile_image_file",
+            "bg_color",
+            "sort_order",
+            "starts_at",
+            "ends_at",
+            "is_active",
+            "reason",
+        )
+
+    def validate_cta_url(self, value: str) -> str:
+        return validate_safe_cta_url(value)
+
+    def validate_bg_color(self, value: str) -> str:
+        return validate_hex_color(value)
+
+    def validate(self, attrs):
+        starts_at = attrs.get("starts_at", getattr(self.instance, "starts_at", None))
+        ends_at = attrs.get("ends_at", getattr(self.instance, "ends_at", None))
+        if starts_at and ends_at and ends_at < starts_at:
+            raise serializers.ValidationError(
+                {
+                    "ends_at": tr(
+                        "Tugash vaqti boshlanish vaqtidan oldin bo'lishi mumkin emas.",
+                        "Дата окончания не может быть раньше даты начала.",
+                    )
+                }
+            )
+        return attrs
+
+
+class BannerReorderSerializer(serializers.Serializer):
+    ordered_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+
+class ProductImageUploadSerializer(serializers.Serializer):
+    image = serializers.FileField()
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")

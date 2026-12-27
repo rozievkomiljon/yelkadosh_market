@@ -4,6 +4,8 @@ import type {
   ApiErrorShape,
   AuditLogEntry,
   AuthResponse,
+  Banner,
+  BannerPayload,
   CashbackSummary,
   CashbackTransaction,
   CashShift,
@@ -882,4 +884,69 @@ export const api = {
     a.remove();
     window.URL.revokeObjectURL(url);
   },
+
+  // Banners (Public + Admin CRUD) & WebP Product Image Upload
+  async getBanners(): Promise<Banner[]> {
+    const data = await request<unknown>('/banners/', { auth: false });
+    return unwrapList<Banner>(data);
+  },
+  async getAdminBanners(): Promise<Banner[]> {
+    const data = await request<unknown>('/admin/banners/');
+    return unwrapList<Banner>(data);
+  },
+  createBanner(payload: BannerPayload): Promise<Banner> {
+    const body = buildBannerBody(payload);
+    return request<Banner>('/admin/banners/', { method: 'POST', body });
+  },
+  updateBanner(id: number, payload: Partial<BannerPayload>): Promise<Banner> {
+    const body = buildBannerBody(payload);
+    return request<Banner>(`/admin/banners/${id}/`, { method: 'PATCH', body });
+  },
+  deleteBanner(id: number): Promise<void> {
+    return request<void>(`/admin/banners/${id}/`, { method: 'DELETE' });
+  },
+  reorderBanners(orderedIds: number[]): Promise<Banner[]> {
+    return request<Banner[]>('/admin/banners/reorder/', {
+      method: 'POST',
+      body: { ordered_ids: orderedIds },
+    });
+  },
+  async uploadProductImage(productId: number, file: File, reason = ''): Promise<Product> {
+    const form = new FormData();
+    form.append('image', file);
+    if (reason.trim()) form.append('reason', reason.trim());
+    const data = await request<Record<string, unknown>>(`/admin/products/${productId}/image/`, {
+      method: 'POST',
+      body: form,
+    });
+    return normalizeProduct(data);
+  },
 };
+
+function buildBannerBody(payload: Partial<BannerPayload>): FormData | Record<string, unknown> {
+  const hasFiles = Boolean(payload.desktop_image_file || payload.mobile_image_file);
+  if (!hasFiles) {
+    const clean: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(payload)) {
+      if (k === 'desktop_image_file' || k === 'mobile_image_file') continue;
+      if (v !== undefined) clean[k] = v;
+    }
+    return clean;
+  }
+  const form = new FormData();
+  for (const [k, v] of Object.entries(payload)) {
+    if (v === undefined) continue;
+    if (k === 'desktop_image_file' || k === 'mobile_image_file') {
+      if (v instanceof File) form.append(k, v);
+      continue;
+    }
+    if (v === null) {
+      form.append(k, '');
+    } else if (typeof v === 'boolean') {
+      form.append(k, v ? 'true' : 'false');
+    } else {
+      form.append(k, String(v));
+    }
+  }
+  return form;
+}
