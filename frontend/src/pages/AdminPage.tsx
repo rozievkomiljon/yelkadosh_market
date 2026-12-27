@@ -38,6 +38,9 @@ import {
   formatNumberSpaces,
   formatSom,
   formatTimeOnly,
+  getLocalIsoDate,
+  getPaymentMethodLabel,
+  getPickupCountdown,
   getQuickDiscountPreview,
 } from '../lib/format';
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
@@ -47,6 +50,7 @@ import { FinancePnlPanel } from '../components/admin/FinancePnlPanel';
 
 type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
+type OrderQuickFilter = 'all' | 'today' | 'tomorrow' | 'ready' | 'cash' | 'nasiya';
 
 const KANBAN_COLUMNS: Array<{
   status: Exclude<OrderStatus, 'cancelled'>;
@@ -79,6 +83,7 @@ export const AdminPage: React.FC = () => {
   const [tab, setTab] = useState<AdminTab>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
   const [slotFilter, setSlotFilter] = useState('all');
+  const [quickFilter, setQuickFilter] = useState<OrderQuickFilter>('all');
   const [alertFilter, setAlertFilter] = useState<AlertFilter>('all');
   const [cancelOrder, setCancelOrder] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -177,11 +182,19 @@ export const AdminPage: React.FC = () => {
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
-    return orders.filter((order) => {
+    const todayIso = getLocalIsoDate(0);
+    const tomorrowIso = getLocalIsoDate(1);
+    const list = orders.filter((order) => {
       const slotLabel = order.pickup_slot
         ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
         : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru) || '';
       if (slotFilter !== 'all' && slotLabel !== slotFilter) return false;
+      const effDate = order.pickup_date || (order.created_at ? order.created_at.slice(0, 10) : '');
+      if (quickFilter === 'today' && effDate !== todayIso) return false;
+      if (quickFilter === 'tomorrow' && effDate !== tomorrowIso) return false;
+      if (quickFilter === 'ready' && order.status !== 'ready') return false;
+      if (quickFilter === 'cash' && order.payment_method !== 'cash' && order.payment_method !== 'pickup') return false;
+      if (quickFilter === 'nasiya' && order.payment_method !== 'nasiya') return false;
       if (!q) return true;
       return (
         order.code.toLowerCase().replace(/^#/, '').includes(q) ||
@@ -189,7 +202,16 @@ export const AdminPage: React.FC = () => {
         order.customer_phone.toLowerCase().includes(q)
       );
     });
-  }, [orders, searchQuery, slotFilter, pick]);
+    // Sort active bags by earliest upcoming pickup date + start time first
+    return [...list].sort((a, b) => {
+      const aDone = a.status === 'completed' || a.status === 'cancelled' ? 1 : 0;
+      const bDone = b.status === 'completed' || b.status === 'cancelled' ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      const aKey = `${a.pickup_date || '9999-99-99'}T${a.pickup_start_time || '23:59'}`;
+      const bKey = `${b.pickup_date || '9999-99-99'}T${b.pickup_start_time || '23:59'}`;
+      return aKey.localeCompare(bKey);
+    });
+  }, [orders, searchQuery, slotFilter, quickFilter, pick]);
 
   const kanbanStats = useMemo(() => {
     const active = orders.filter((o) =>
@@ -441,6 +463,31 @@ export const AdminPage: React.FC = () => {
                 </div>
               )}
             </div>
+            <div className="flex flex-wrap gap-1.5 border-t border-brand-border pt-3">
+              {(
+                [
+                  ['all', locale === 'ru' ? 'Все' : 'Barchasi'],
+                  ['today', locale === 'ru' ? 'Сегодня' : 'Bugungi'],
+                  ['tomorrow', locale === 'ru' ? 'Завтра' : 'Ertagagi'],
+                  ['ready', locale === 'ru' ? 'Готовы' : 'Tayyor'],
+                  ['cash', locale === 'ru' ? 'Наличные' : 'Naqd'],
+                  ['nasiya', locale === 'ru' ? 'Насие' : 'Nasiya'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setQuickFilter(key)}
+                  className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold transition-colors ${
+                    quickFilter === key
+                      ? 'bg-brand-green text-white'
+                      : 'border border-brand-border bg-white text-brand-body hover:border-brand-green'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {ordersLoading ? (
@@ -561,16 +608,47 @@ export const AdminPage: React.FC = () => {
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span className="inline-flex items-center gap-1 font-medium text-emerald-800">
-                                  <Clock className="h-3.5 w-3.5" />
-                                  {slotLabel}
-                                </span>
-                                <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">
-                                  {order.payment_method === 'online'
-                                    ? t.cart.payOnline
-                                    : t.cart.payAtPickup}
-                                </span>
+                              <div className="space-y-1.5 rounded-lg border border-emerald-200/80 bg-brand-green-soft/50 px-2.5 py-2 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="inline-flex items-center gap-1 font-bold text-emerald-900 tabular-nums">
+                                    <Clock className="h-3.5 w-3.5 text-brand-green" />
+                                    {order.pickup_date ? `${order.pickup_date.slice(5)} · ` : ''}
+                                    {order.pickup_start_time && order.pickup_end_time
+                                      ? `${order.pickup_start_time}–${order.pickup_end_time}`
+                                      : slotLabel}
+                                  </span>
+                                  {(() => {
+                                    const pm = getPaymentMethodLabel(order.payment_method, locale);
+                                    return (
+                                      <Badge variant={pm.tone} className="px-2 py-0.5 text-[10px]">
+                                        {pm.short}
+                                      </Badge>
+                                    );
+                                  })()}
+                                </div>
+                                {col.status !== 'completed' &&
+                                  (() => {
+                                    const cd = getPickupCountdown(
+                                      order.pickup_date,
+                                      order.pickup_end_time,
+                                      locale,
+                                      nowMs,
+                                    );
+                                    if (!cd) return null;
+                                    return (
+                                      <span
+                                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                          cd.urgency === 'overdue'
+                                            ? 'bg-amber-200 text-amber-950'
+                                            : cd.urgency === 'warning'
+                                              ? 'bg-amber-100 text-amber-900'
+                                              : 'bg-white text-emerald-800'
+                                        }`}
+                                      >
+                                        {cd.label}
+                                      </span>
+                                    );
+                                  })()}
                               </div>
 
                               <ul className="space-y-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 text-xs text-slate-700">

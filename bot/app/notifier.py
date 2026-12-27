@@ -71,14 +71,22 @@ def format_order_created(
     )
     customer = payload.get("customer_name") or payload.get("user_name") or "Mehmon"
     phone = payload.get("phone") or payload.get("customer_phone") or "—"
-    pickup_time = (
+    pickup_date = payload.get("pickup_date") or ""
+    p_start = payload.get("pickup_start_time") or ""
+    p_end = payload.get("pickup_end_time") or ""
+    slot_txt = (
         payload.get("pickup_time")
         or payload.get("slot")
         or (payload.get("pickup_slot_label_ru") if lang == "ru" else payload.get("pickup_slot_label_uz"))
         or payload.get("pickup_slot_label_uz")
         or ""
     )
-    payment = payload.get("payment_method") or ""
+    window_txt = f"{p_start}–{p_end}" if (p_start and p_end) else slot_txt
+    pickup_time = f"{pickup_date} · {window_txt}".strip(" ·") if pickup_date else window_txt
+    raw_pay = str(payload.get("payment_method") or "").strip().lower()
+    pay_map_uz = {"cash": "NAQD", "pickup": "NAQD", "card": "KARTA", "nasiya": "NASIYA", "online": "ONLAYN"}
+    pay_map_ru = {"cash": "НАЛИЧНЫЕ", "pickup": "НАЛИЧНЫЕ", "card": "КАРТА", "nasiya": "НАСИЕ", "online": "ОНЛАЙН"}
+    payment = (pay_map_ru if lang == "ru" else pay_map_uz).get(raw_pay, raw_pay)
     note = payload.get("note") or payload.get("comment") or ""
     total = format_som(payload.get("total", 0))
     items_block = _format_order_items(payload.get("items") or [])
@@ -132,6 +140,10 @@ def format_order_status_changed(payload: dict[str, Any], lang: str = "uz") -> st
     reason = payload.get("reason") or payload.get("cancel_reason") or ""
     total = payload.get("total")
     cashback_earned = payload.get("cashback_earned")
+    pickup_date = payload.get("pickup_date") or ""
+    p_start = payload.get("pickup_start_time") or ""
+    p_end = payload.get("pickup_end_time") or ""
+    pickup_line = f"{pickup_date} · {p_start}–{p_end}".strip(" ·") if (pickup_date or (p_start and p_end)) else ""
 
     emoji_map = {
         "preparing": "📦",
@@ -151,6 +163,8 @@ def format_order_status_changed(payload: dict[str, Any], lang: str = "uz") -> st
         ]
         if new_status == "ready":
             lines.append("Ваш заказ готов к выдаче! Приходите в магазин.")
+        if pickup_line:
+            lines.append(f"Время самовывоза: <b>{escape_html(pickup_line)}</b>")
         if total is not None:
             lines.append(f"Итого: <b>{format_som(total)}</b>")
         if cashback_earned:
@@ -165,6 +179,8 @@ def format_order_status_changed(payload: dict[str, Any], lang: str = "uz") -> st
         ]
         if new_status == "ready":
             lines.append("Buyurtmangiz olib ketishga tayyor! Do'konimizga keling.")
+        if pickup_line:
+            lines.append(f"Olib ketish vaqti: <b>{escape_html(pickup_line)}</b>")
         if total is not None:
             lines.append(f"Jami: <b>{format_som(total)}</b>")
         if cashback_earned:
