@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -45,6 +46,8 @@ def _issue_tokens(user: User) -> dict:
 
 class OTPRequestView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "otp_request"
 
     def post(self, request):
         serializer = OTPRequestSerializer(data=request.data)
@@ -70,6 +73,8 @@ class OTPRequestView(APIView):
 
 class OTPVerifyView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "otp_verify"
 
     def post(self, request):
         serializer = OTPVerifySerializer(data=request.data)
@@ -128,6 +133,8 @@ class OTPVerifyView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "auth_login"
 
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
@@ -209,8 +216,14 @@ class MeCashbackView(APIView):
             .select_related("order")
             .order_by("-created_at", "-id")
         )
-        page = max(int(request.query_params.get("page", 1) or 1), 1)
-        page_size = min(max(int(request.query_params.get("page_size", 20) or 20), 1), 100)
+        try:
+            page = max(int(request.query_params.get("page", 1) or 1), 1)
+        except (ValueError, TypeError):
+            page = 1
+        try:
+            page_size = min(max(int(request.query_params.get("page_size", 20) or 20), 1), 100)
+        except (ValueError, TypeError):
+            page_size = 20
         total = qs.count()
         start = (page - 1) * page_size
         items = qs[start : start + page_size]

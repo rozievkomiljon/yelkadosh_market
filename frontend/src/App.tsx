@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nProvider } from './i18n';
@@ -14,9 +14,23 @@ import { ProductDetailPage } from './pages/ProductDetailPage';
 import { PromosPage } from './pages/PromosPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { AdminPage } from './pages/AdminPage';
-import { PosPage } from './pages/PosPage';
-import { DesignSystemPage } from './pages/DesignSystemPage';
+
+// Lazy-load heavy operator routes so storefront shoppers don't download charts/POS bundles.
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })),
+);
+const PosPage = lazy(() =>
+  import('./pages/PosPage').then((m) => ({ default: m.PosPage })),
+);
+const DesignSystemPage = lazy(() =>
+  import('./pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage })),
+);
+
+const RouteFallback: React.FC = () => (
+  <div className="flex min-h-[40vh] items-center justify-center text-sm font-medium text-brand-body">
+    ...
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,9 +48,11 @@ const AppShell: React.FC = () => {
   if (isPos) {
     return (
       <>
-        <Routes>
-          <Route path="/pos" element={<PosPage />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/pos" element={<PosPage />} />
+          </Routes>
+        </Suspense>
         <AuthModal />
         <ToastContainer />
       </>
@@ -47,17 +63,19 @@ const AppShell: React.FC = () => {
     <div className="flex min-h-screen flex-col bg-brand-surface text-brand-ink">
       <Header />
       <main className="flex-1">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/catalog" element={<CatalogPage />} />
-          <Route path="/products/:slug" element={<ProductDetailPage />} />
-          <Route path="/promos" element={<PromosPage />} />
-          <Route path="/orders/:code" element={<OrderTrackingPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/design-system" element={<DesignSystemPage />} />
-          <Route path="*" element={<HomePage />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/catalog" element={<CatalogPage />} />
+            <Route path="/products/:slug" element={<ProductDetailPage />} />
+            <Route path="/promos" element={<PromosPage />} />
+            <Route path="/orders/:code" element={<OrderTrackingPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/design-system" element={<DesignSystemPage />} />
+            <Route path="*" element={<HomePage />} />
+          </Routes>
+        </Suspense>
       </main>
       <Footer />
       <StickyMobileCartBar />

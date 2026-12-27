@@ -51,4 +51,9 @@ def localized_exception_handler(exc, context):
                     "Bu amal uchun ruxsatingiz yo'q.",
                     "У вас нет прав для выполнения этого действия.",
                 )
+            elif response.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                response.data["detail"] = tr(
+                    "Juda ko'p so'rov yuborildi. Birozdan so'ng qayta urinib ko'ring.",
+                    "Слишком много запросов. Пожалуйста, попробуйте позже.",
+                )
     return response

@@ -1,3 +1,4 @@
+from django.db.models import Count
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -61,7 +62,10 @@ class ShiftListView(APIView):
     permission_classes = [IsStaffOrOwner]
 
     def get(self, request):
-        qs = CashShift.objects.select_related("cashier", "closed_by").prefetch_related("sales")
+        qs = (
+            CashShift.objects.select_related("cashier", "closed_by")
+            .annotate(_sales_count=Count("sales"))
+        )
         if request.user.role != "owner":
             qs = qs.filter(cashier=request.user)
         return Response(CashShiftSerializer(qs[:100], many=True).data)

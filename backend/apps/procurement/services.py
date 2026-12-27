@@ -1,6 +1,7 @@
 import csv
 import io
 import re
+import zipfile
 from datetime import date, datetime
 from typing import BinaryIO
 
@@ -18,6 +19,8 @@ from apps.orders.models import OrderSequence
 from .models import GoodsReceipt, GoodsReceiptItem, Supplier
 
 MAX_IMPORT_ROWS = 5000
+MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024  # 5 MB compressed/raw upload cap
+MAX_XLSX_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MB zip-bomb guard
 
 
 def next_receipt_code() -> str:
@@ -266,11 +269,29 @@ def _parse_date(raw: object) -> date | None:
 
 def _read_tabular_rows(file_obj: BinaryIO, filename: str) -> list[tuple[int, dict[str, object]]]:
     lower = (filename or "").lower()
-    content = file_obj.read()
+    content = file_obj.read(MAX_IMPORT_FILE_BYTES + 1)
+    if len(content) > MAX_IMPORT_FILE_BYTES:
+        raise LocalizedBadRequest(
+            tr("Fayl hajmi 5 MB dan oshmasligi kerak.", "Размер файла не должен превышать 5 МБ.")
+        )
     if not content:
         raise LocalizedBadRequest(tr("Fayl bo'sh.", "Файл пуст."))
 
     if lower.endswith(".xlsx"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                total_uncompressed = sum(info.file_size for info in zf.infolist())
+                if total_uncompressed > MAX_XLSX_UNCOMPRESSED_BYTES:
+                    raise LocalizedBadRequest(
+                        tr(
+                            "Excel faylining ochilgan hajmi ruxsat etilgan chegaradan katta.",
+                            "Распакованный размер файла Excel превышает допустимый лимит.",
+                        )
+                    )
+        except zipfile.BadZipFile as exc:
+            raise LocalizedBadRequest(
+                tr("Excel fayli buzilgan yoki noto'g'ri formatda.", "Файл Excel повреждён или имеет неверный формат.")
+            ) from exc
         try:
             wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         except Exception as exc:

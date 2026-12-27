@@ -2,6 +2,7 @@ from django.conf import settings
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.core.exceptions import ConflictError, LocalizedBadRequest, LocalizedNotFound
@@ -79,6 +80,8 @@ class OrderPaymentInitiateView(APIView):
 class ClickWebhookView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "payment_webhook"
 
     def post(self, request):
         body, http_status = ClickAdapter().handle_webhook(request)
@@ -88,6 +91,8 @@ class ClickWebhookView(APIView):
 class PaymeWebhookView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "payment_webhook"
 
     def post(self, request):
         body, http_status = PaymeAdapter().handle_webhook(request)
@@ -97,6 +102,8 @@ class PaymeWebhookView(APIView):
 class SandboxWebhookView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "payment_webhook"
 
     def post(self, request):
         body, http_status = SandboxAdapter().handle_webhook(request)

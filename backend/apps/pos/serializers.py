@@ -42,6 +42,9 @@ class CashShiftSerializer(serializers.ModelSerializer):
         return ""
 
     def get_sales_count(self, obj: CashShift) -> int:
+        annotated = getattr(obj, "_sales_count", None)
+        if annotated is not None:
+            return int(annotated)
         return obj.sales.count()
 
     def get_expected_cash(self, obj: CashShift) -> int:
