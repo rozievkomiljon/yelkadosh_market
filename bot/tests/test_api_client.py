@@ -120,3 +120,30 @@ async def test_error_mapping() -> None:
         with pytest.raises(ConflictAPIError) as exc_info:
             await client.transition_order("YM-999", "ready")
         assert "Already completed" in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_get_retries_on_transient_503_and_429() -> None:
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(503, json={"detail": "Temporary outage"})
+        if calls == 2:
+            return httpx.Response(429, headers={"Retry-After": "0"}, json={"detail": "Too many"})
+        return httpx.Response(200, json={"categories": [], "products": []})
+
+    transport = httpx.MockTransport(handler)
+    async with DjangoInternalClient(
+        base_url="http://backend:8000/api/v1/internal",
+        internal_service_key="secret",
+        max_retries=2,
+        retry_backoff=0.0,
+        transport=transport,
+    ) as client:
+        data = await client.get_catalog()
+
+    assert calls == 3
+    assert data == {"categories": [], "products": []}

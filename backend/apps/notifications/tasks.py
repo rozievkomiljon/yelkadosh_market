@@ -38,11 +38,24 @@ def send_bot_notification_task(self, event: str, payload: dict) -> dict:
 
 @shared_task
 def scan_expiring_batches_task() -> dict:
+    from django.utils import timezone
+
+    from apps.orders.models import Order
+
     alerts = get_alerts_data()
     expiring = alerts["expiring_soon"]
+    low_stock = alerts["low_stock"]
+    open_orders_count = Order.objects.filter(
+        status__in=[Order.Status.RECEIVED, Order.Status.PREPARING, Order.Status.READY]
+    ).count()
     payload = {
         "type": "expiring_batches",
+        "date": timezone.localdate().isoformat(),
+        "open_orders_count": open_orders_count,
+        "low_stock_count": len(low_stock),
+        "expiring_soon_count": len(expiring),
         "count": len(expiring),
+        "expiring_items": expiring,
         "items": expiring,
     }
     if expiring:
@@ -57,9 +70,14 @@ def scan_low_stock_task() -> dict:
     alerts = get_alerts_data()
     low_stock = alerts["low_stock"]
     payload = {
+        "alert_type": "low_stock",
         "type": "low_stock",
         "count": len(low_stock),
         "items": low_stock,
+        "message": "\n".join(
+            f"• {item['name_uz']} — {item['available_stock']} {item['unit']}"
+            for item in low_stock[:10]
+        ),
     }
     if low_stock:
         notify_result = _post_to_bot("owner_alert", payload)

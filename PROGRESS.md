@@ -14,21 +14,24 @@
 - **Backend (`backend/`)**:
   - 8 ta Django ilovasi: `core`, `accounts`, `catalog`, `orders`, `loyalty`, `audit`, `notifications`, `analytics`.
   - Migratsiyalar yaratildi va qo'llandi; `seed_yelkadosh` idempotent ishlaydi (7 kategoriya, 18 mahsulot, 20 zaxira partiyasi, 4 pickup slot, `YELKA10`, 10 buyurtma, 3 demo hisob).
-  - Concurrency-safe FEFO zaxira band qilish (`transaction.atomic()` + `select_for_update()`), `Idempotency-Key`, append-only `CashbackTransaction` va `AuditLog`.
-  - Celery Beat vazifalari: 08:00 muddati yaqin / kam qolgan tovarlar skaneri, 23:05 kunlik hisobot (`Asia/Tashkent`).
+  - Concurrency-safe FEFO zaxira band qilish (`transaction.atomic()` + `select_for_update()`), `PickupSlot` va `User` qator qulfi, `Idempotency-Key` `IntegrityError` himoyasi, append-only `CashbackTransaction` (takroriy `EARN`/`REFUND` himoyasi) va `AuditLog`.
+  - Celery Beat vazifalari: 08:00 muddati yaqin / kam qolgan tovarlar skaneri (`morning_digest` & `owner_alert` payloadlari bot bilan to'liq moslashtirildi), 23:05 kunlik hisobot (`Asia/Tashkent`).
   - OpenAPI sxema (`/api/schema/`) va Swagger UI (`/api/docs/`) `200 OK`.
-  - `pytest`: **18/18 PASS (0 failed, 0 warnings)**.
+  - `pytest`: **22/22 PASS (0 failed)**.
 - **Frontend (`frontend/`)**:
   - `src/styles/tokens.css` va `tailwind.config.ts` (brand green `#16A34A`, amber `#F59E0B`, slate `#0F172A`, `Plus Jakarta Sans` + `Inter`, `tabular-nums`, `44px` touch target).
-  - To'liq UZ/RU i18n (`uz` standart).
-  - UI va domain komponentlar to'plami hamda barcha 9 ta sahifa (`/`, `/catalog`, `/products/:slug`, `/promos`, Cart/Checkout drawer, `/orders/:code`, `/profile`, `/admin` Kanban + Egasi paneli, `/design-system`).
-  - Local dev (`vite.config.ts`) va Docker (`frontend/nginx.conf`) uchun `/static/` proksi qo'shildi.
-  - `npx tsc --noEmit` toza, `npm run build` toza, Vitest: **18/18 PASS**.
+  - To'liq UZ/RU i18n (`uz` standart) va backend/frontend kontrakt normalizatorlari (`received`, `pickup`, FEFO expiry pill, savings, cashback ledger).
+  - UI va domain komponentlar to'plami hamda barcha 9 ta sahifa (`/`, `/catalog`, `/products/:slug`, `/promos`, Cart/Checkout drawer, `/orders/:code`, `/profile`, `/admin` Kanban operator workbench + Egasi paneli + `-25%` ta'sir ko'rinishi + AuditLog diff, `/design-system`).
+  - `npx tsc --noEmit` toza, `npm run build` toza, Vitest: **23/23 PASS**.
 - **Bot (`bot/`)**:
-  - `aiogram 3` + `httpx` (`X-Internal-Service-Key` + `X-Telegram-User-Id`) + `aiohttp` (`/notify`, `/health`, `/tg/webhook`).
-  - Mijoz (deep-link `/start order_YM-104`, katalog, aksiyalar, qidiruv, keshbek), xodimlar guruhi (inline tugmalar + bekor qilish sababi FSM), egasi (`/today`) rejimlari.
-  - Status yorliqlari veb Kanban bilan 1:1 moslashtirildi (`received` = `Qabul qilindi`, `preparing` = `Tayyorlanmoqda`).
-  - `compileall` toza, `pytest`: **20/20 PASS**.
+  - `aiogram 3` + `httpx` (`X-Internal-Service-Key` + `X-Telegram-User-Id`, GET 429/502/503/504 retry backoff) + `aiohttp` (`/notify` `TelegramRetryAfter`/`TelegramNetworkError` retry bilan, `/health`, `/tg/webhook`).
+  - Django `telegram_chat_id`, `pickup_slot_label_uz/ru`, `morning_digest` (`count`/`items`), `nightly_digest` (`name_uz/ru`, `qty_sold`) bilan to'liq UZ/RU moslik.
+  - `compileall` toza, `pytest`: **22/22 PASS**.
+- **CI, Backup va Operatsion hujjatlar**:
+  - `.github/workflows/ci.yml` (PostgreSQL 16 + Redis 7 servislari bilan backend, frontend, bot CI).
+  - `scripts/db_backup_restore.sh` (xavfsiz `pg_dump` zaxira va vaqtinchalik bazaga dry-run tiklash skripti).
+  - `docs/OPERATIONS.md` (`.env` sirlari, servis healthcheck jadvali, zero-downtime rollout yo'riqnomasi).
+  - GitHub PR #1 (`feat/pro-ui-automation` -> `main`): https://github.com/rozievkomiljon/yelkadosh_market/pull/1
 - **Xavfsizlik va sifat tekshiruvi**:
   - 208 ta loyiha faylida AI atributsiya izlari yo'qligi tasdiqlandi (`ZERO_AI_ATTRIBUTION_CLEAN`).
   - Git muallifi: `Komiljon Roziyev <kruziyev0@gmail.com>`.
