@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bar,
@@ -11,12 +11,18 @@ import {
 } from 'recharts';
 import {
   AlertTriangle,
+  ArrowRight,
   BarChart3,
   Clock,
   Kanban,
   Package,
+  Phone,
+  RefreshCw,
+  Search,
   ShieldAlert,
+  Timer,
   TrendingUp,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -25,20 +31,41 @@ import { useAuth } from '../lib/auth';
 import { useI18n } from '../i18n';
 import { useToast } from '../lib/toast';
 import { api, ApiError } from '../lib/api';
-import { formatDateTimeUz, formatDateUz, formatNumberSpaces, formatSom } from '../lib/format';
+import {
+  formatDateTimeUz,
+  formatDateUz,
+  formatElapsedMinutes,
+  formatNumberSpaces,
+  formatSom,
+  formatTimeOnly,
+  getQuickDiscountPreview,
+} from '../lib/format';
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
 
 type AdminTab = 'kanban' | 'dashboard';
+type AlertFilter = 'all' | 'expiry' | 'stock';
 
 const KANBAN_COLUMNS: Array<{
   status: Exclude<OrderStatus, 'cancelled'>;
   nextStatus?: OrderStatus;
 }> = [
-  { status: 'pending', nextStatus: 'preparing' },
+  { status: 'received', nextStatus: 'preparing' },
   { status: 'preparing', nextStatus: 'ready' },
   { status: 'ready', nextStatus: 'completed' },
   { status: 'completed' },
 ];
+
+function summarizeAuditDiff(obj?: Record<string, unknown> | null): string {
+  if (!obj) return '';
+  const entries = Object.entries(obj).slice(0, 3);
+  return entries
+    .map(([key, value]) => {
+      if (value === null || value === undefined) return `${key}: —`;
+      if (typeof value === 'object') return `${key}: …`;
+      return `${key}: ${String(value)}`;
+    })
+    .join(' · ');
+}
 
 export const AdminPage: React.FC = () => {
   const { isAuthenticated, isStaff, isOwner, isLoading: authLoading, openAuthModal } = useAuth();
@@ -47,12 +74,28 @@ export const AdminPage: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<AdminTab>('kanban');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [slotFilter, setSlotFilter] = useState('all');
+  const [alertFilter, setAlertFilter] = useState<AlertFilter>('all');
   const [cancelOrder, setCancelOrder] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [discountItem, setDiscountItem] = useState<AlertItem | null>(null);
   const [discountReason, setDiscountReason] = useState(t.admin.quickDiscountDefaultReason);
+  const [transitioningCode, setTransitioningCode] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const { data: orders = [], isLoading: ordersLoading } = useQuery({
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const {
+    data: orders = [],
+    isLoading: ordersLoading,
+    isFetching: ordersFetching,
+    dataUpdatedAt: ordersUpdatedAt,
+    refetch: refetchOrders,
+  } = useQuery({
     queryKey: ['admin-orders'],
     queryFn: () => api.getAdminOrders(),
     enabled: isStaff,
@@ -73,7 +116,7 @@ export const AdminPage: React.FC = () => {
 
   const { data: auditLogs = [] } = useQuery({
     queryKey: ['admin-audit-logs'],
-    queryFn: () => api.getAuditLogs(),
+    queryFn: () => api.getAuditLogs({ limit: 20 }),
     enabled: isOwner && tab === 'dashboard',
   });
 
@@ -86,7 +129,10 @@ export const AdminPage: React.FC = () => {
       code: string;
       targetStatus: OrderStatus;
       reason?: string;
-    }) => api.transitionOrder(code, targetStatus, reason),
+    }) => {
+      setTransitioningCode(code);
+      return api.transitionOrder(code, targetStatus, reason);
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
@@ -96,6 +142,7 @@ export const AdminPage: React.FC = () => {
       showToast(t.admin.statusUpdated, 'success');
     },
     onError: (err) => showToast(err instanceof ApiError ? err.message : t.common.errorGeneric, 'error'),
+    onSettled: () => setTransitioningCode(null),
   });
 
   const discountMutation = useMutation({
@@ -111,6 +158,71 @@ export const AdminPage: React.FC = () => {
     },
     onError: (err) => showToast(err instanceof ApiError ? err.message : t.common.errorGeneric, 'error'),
   });
+
+  const availableSlots = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const order of orders) {
+      const label = order.pickup_slot
+        ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
+        : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru);
+      if (label && !map.has(label)) {
+        map.set(label, label);
+      }
+    }
+    return Array.from(map.values());
+  }, [orders, pick]);
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
+    return orders.filter((order) => {
+      const slotLabel = order.pickup_slot
+        ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
+        : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru) || '';
+      if (slotFilter !== 'all' && slotLabel !== slotFilter) return false;
+      if (!q) return true;
+      return (
+        order.code.toLowerCase().replace(/^#/, '').includes(q) ||
+        order.customer_name.toLowerCase().includes(q) ||
+        order.customer_phone.toLowerCase().includes(q)
+      );
+    });
+  }, [orders, searchQuery, slotFilter, pick]);
+
+  const kanbanStats = useMemo(() => {
+    const active = orders.filter((o) =>
+      ['received', 'preparing', 'ready'].includes(o.status),
+    );
+    const express = active.filter((o) => {
+      const label = (
+        o.pickup_slot?.label_uz ||
+        o.pickup_slot_label_uz ||
+        ''
+      ).toLowerCase();
+      return Boolean(o.pickup_slot?.is_express || label.includes('tezkor'));
+    });
+    const ready = orders.filter((o) => o.status === 'ready');
+    return {
+      activeCount: active.length,
+      expressCount: express.length,
+      readyCount: ready.length,
+    };
+  }, [orders]);
+
+  const alertRows = useMemo(() => {
+    const expiring = (alerts?.expiring_soon || []).map((item) => ({
+      ...item,
+      _type: 'expiry' as const,
+      _key: `expiry-${item.batch_id ?? item.id}`,
+    }));
+    const lowStock = (alerts?.low_stock || []).map((item) => ({
+      ...item,
+      _type: 'stock' as const,
+      _key: `stock-${item.id}`,
+    }));
+    if (alertFilter === 'expiry') return expiring;
+    if (alertFilter === 'stock') return lowStock;
+    return [...expiring, ...lowStock];
+  }, [alerts, alertFilter]);
 
   if (authLoading) {
     return (
@@ -142,17 +254,26 @@ export const AdminPage: React.FC = () => {
   }
 
   const colTitle = (status: Exclude<OrderStatus, 'cancelled'>) => {
-    if (status === 'pending') return t.admin.colPending;
+    if (status === 'received') return t.admin.colPending;
     if (status === 'preparing') return t.admin.colPreparing;
     if (status === 'ready') return t.admin.colReady;
     return t.admin.colCompleted;
   };
 
   const actionLabel = (status: Exclude<OrderStatus, 'cancelled'>) => {
-    if (status === 'pending') return t.admin.actionStart;
+    if (status === 'received') return t.admin.actionStart;
     if (status === 'preparing') return t.admin.actionReady;
     return t.admin.actionComplete;
   };
+
+  const cancelPresets = [
+    t.admin.cancelPresetOutOfStock,
+    t.admin.cancelPresetCustomer,
+    t.admin.cancelPresetNoShow,
+    t.admin.cancelPresetDamaged,
+  ];
+
+  const discountPreview = discountItem ? getQuickDiscountPreview(discountItem.price, 25) : null;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
@@ -195,9 +316,100 @@ export const AdminPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tab A: Kanban Queue */}
+      {/* Tab A: Kanban Operator Workbench */}
       {tab === 'kanban' && (
-        <>
+        <div className="space-y-4">
+          {/* Operator toolbar */}
+          <div className="flex flex-col gap-3 rounded-2xl border border-brand-border bg-white p-4 shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="info" className="tabular-nums">
+                  {t.admin.summaryActive}: {kanbanStats.activeCount}
+                </Badge>
+                <Badge
+                  variant="warning"
+                  icon={<Zap className="h-3 w-3" />}
+                  className="tabular-nums"
+                >
+                  {t.admin.summaryExpress}: {kanbanStats.expressCount}
+                </Badge>
+                <Badge variant="success" className="tabular-nums">
+                  {t.admin.summaryReady}: {kanbanStats.readyCount}
+                </Badge>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-pill border border-emerald-200 bg-brand-green-soft px-3 py-1.5 text-xs font-semibold text-emerald-800 tabular-nums">
+                  <span className="h-2 w-2 rounded-full bg-brand-green animate-pulse" aria-hidden="true" />
+                  {t.admin.liveSync}
+                  {ordersUpdatedAt > 0 && ` · ${formatTimeOnly(ordersUpdatedAt)}`}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  isLoading={ordersFetching && !ordersLoading}
+                  onClick={() => void refetchOrders()}
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                >
+                  {t.admin.syncNow}
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 md:flex-row md:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t.admin.searchPlaceholder}
+                  className="min-h-[44px] w-full rounded-xl border border-brand-border bg-brand-surface pl-10 pr-9 text-sm text-brand-ink focus:border-brand-green focus:bg-white focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={t.common.clear}
+                    className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-brand-ink"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              {availableSlots.length > 0 && (
+                <div className="flex gap-1.5 overflow-x-auto pb-1 md:pb-0 no-scrollbar">
+                  <button
+                    type="button"
+                    onClick={() => setSlotFilter('all')}
+                    className={`min-h-[40px] shrink-0 rounded-pill border px-3.5 text-xs font-semibold transition-colors ${
+                      slotFilter === 'all'
+                        ? 'border-brand-ink bg-brand-ink text-white'
+                        : 'border-brand-border bg-white text-brand-body hover:border-slate-300'
+                    }`}
+                  >
+                    {t.admin.slotAll}
+                  </button>
+                  {availableSlots.map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      onClick={() => setSlotFilter(slot)}
+                      className={`min-h-[40px] shrink-0 rounded-pill border px-3.5 text-xs font-semibold transition-colors ${
+                        slotFilter === slot
+                          ? 'border-brand-green bg-brand-green text-white'
+                          : 'border-brand-border bg-white text-brand-body hover:border-brand-green'
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           {ordersLoading ? (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
@@ -207,13 +419,24 @@ export const AdminPage: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               {KANBAN_COLUMNS.map((col) => {
-                const colOrders = orders.filter((o) => o.status === col.status);
+                const colOrders = filteredOrders.filter((o) => o.status === col.status);
+                const colHeaderAccent =
+                  col.status === 'ready'
+                    ? 'border-emerald-200 bg-brand-green-soft/60'
+                    : col.status === 'preparing'
+                      ? 'border-amber-200 bg-brand-amber-soft/60'
+                      : col.status === 'received'
+                        ? 'border-sky-200 bg-brand-info-soft/60'
+                        : 'border-slate-200 bg-slate-50';
+
                 return (
                   <div
                     key={col.status}
                     className="flex flex-col rounded-2xl border border-brand-border bg-white p-3.5 shadow-card"
                   >
-                    <div className="mb-3 flex items-center justify-between border-b border-brand-border pb-2.5">
+                    <div
+                      className={`mb-3 flex items-center justify-between rounded-xl border px-3 py-2.5 ${colHeaderAccent}`}
+                    >
                       <h2 className="font-display text-sm font-bold text-brand-ink">
                         {colTitle(col.status)}
                       </h2>
@@ -223,10 +446,11 @@ export const AdminPage: React.FC = () => {
                             ? 'success'
                             : col.status === 'preparing'
                               ? 'warning'
-                              : col.status === 'pending'
+                              : col.status === 'received'
                                 ? 'info'
                                 : 'neutral'
                         }
+                        className="tabular-nums"
                       >
                         {colOrders.length}
                       </Badge>
@@ -234,7 +458,7 @@ export const AdminPage: React.FC = () => {
 
                     <div className="flex-1 space-y-3">
                       {colOrders.length === 0 ? (
-                        <p className="rounded-xl border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
+                        <p className="rounded-xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-400">
                           {t.admin.emptyColumn}
                         </p>
                       ) : (
@@ -245,36 +469,103 @@ export const AdminPage: React.FC = () => {
                           const slotLabel = order.pickup_slot
                             ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
                             : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru) || '—';
+                          const isExpress =
+                            Boolean(order.pickup_slot?.is_express) ||
+                            slotLabel.toLowerCase().includes('tezkor');
+                          const elapsed = formatElapsedMinutes(order.created_at, nowMs);
+                          const isCardBusy = transitioningCode === order.code && transitionMutation.isPending;
 
                           return (
                             <article
                               key={order.code}
-                              className="rounded-xl border border-brand-border bg-brand-surface p-3.5 space-y-2.5"
+                              className={`space-y-2.5 rounded-xl border bg-brand-surface p-3.5 transition-shadow hover:shadow-sm ${
+                                isExpress && col.status !== 'completed'
+                                  ? 'border-amber-300'
+                                  : 'border-brand-border'
+                              }`}
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <p className="font-mono text-sm font-extrabold text-brand-ink tabular-nums">
-                                    {displayCode}
-                                  </p>
-                                  <p className="text-xs font-semibold text-brand-body">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-mono text-sm font-extrabold text-brand-ink tabular-nums">
+                                      {displayCode}
+                                    </p>
+                                    {isExpress && col.status !== 'completed' && (
+                                      <Badge variant="dark" className="px-1.5 py-0.5 text-[10px]">
+                                        {t.admin.expressTag}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 truncate text-xs font-semibold text-brand-ink">
                                     {order.customer_name}
                                   </p>
+                                  <a
+                                    href={`tel:${order.customer_phone}`}
+                                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-brand-green-hover tabular-nums"
+                                  >
+                                    <Phone className="h-3 w-3" />
+                                    {order.customer_phone}
+                                  </a>
                                 </div>
-                                <span className="text-xs font-extrabold text-brand-ink tabular-nums">
-                                  {formatSom(order.total, locale)}
+                                <div className="shrink-0 text-right">
+                                  <span className="block text-xs font-extrabold text-brand-ink tabular-nums">
+                                    {formatSom(order.total, locale)}
+                                  </span>
+                                  {col.status !== 'completed' && (
+                                    <span
+                                      className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                                        elapsed.urgency === 'critical'
+                                          ? 'bg-red-100 text-red-800'
+                                          : elapsed.urgency === 'warning'
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                    >
+                                      <Timer className="h-2.5 w-2.5" />
+                                      {elapsed.label}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="inline-flex items-center gap-1 font-medium text-emerald-800">
+                                  <Clock className="h-3.5 w-3.5" />
+                                  {slotLabel}
+                                </span>
+                                <span className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">
+                                  {order.payment_method === 'online'
+                                    ? t.cart.payOnline
+                                    : t.cart.payAtPickup}
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-800">
-                                <Clock className="h-3.5 w-3.5" />
-                                <span>{slotLabel}</span>
-                              </div>
+                              <ul className="space-y-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2 text-xs text-slate-700">
+                                {order.items.slice(0, 4).map((item, idx) => (
+                                  <li
+                                    key={item.id ?? `${item.product_id}-${idx}`}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span className="truncate">
+                                      {pick(item.product_name_uz, item.product_name_ru)}
+                                    </span>
+                                    <span className="shrink-0 font-bold text-brand-ink tabular-nums">
+                                      ×{item.quantity}
+                                    </span>
+                                  </li>
+                                ))}
+                                {order.items.length > 4 && (
+                                  <li className="text-[11px] font-semibold text-slate-400">
+                                    +{order.items.length - 4} {t.common.itemsCount}
+                                  </li>
+                                )}
+                              </ul>
 
-                              <p className="text-xs text-slate-500 line-clamp-2">
-                                {order.items
-                                  .map((i) => `${pick(i.product_name_uz, i.product_name_ru)} ×${i.quantity}`)
-                                  .join(', ')}
-                              </p>
+                              {order.note && (
+                                <p className="rounded-lg border border-amber-200 bg-brand-amber-soft px-2.5 py-1.5 text-[11px] font-medium text-amber-950">
+                                  <strong>{t.admin.noteLabel}:</strong> {order.note}
+                                </p>
+                              )}
 
                               {col.nextStatus && (
                                 <div className="flex gap-2 pt-1">
@@ -282,7 +573,8 @@ export const AdminPage: React.FC = () => {
                                     variant={col.status === 'ready' ? 'dark' : 'primary'}
                                     size="sm"
                                     fullWidth
-                                    isLoading={transitionMutation.isPending}
+                                    isLoading={isCardBusy}
+                                    disabled={transitionMutation.isPending && !isCardBusy}
                                     onClick={() =>
                                       transitionMutation.mutate({
                                         code: order.code,
@@ -295,11 +587,12 @@ export const AdminPage: React.FC = () => {
                                   <button
                                     type="button"
                                     aria-label={t.admin.actionCancel}
+                                    disabled={transitionMutation.isPending}
                                     onClick={() => {
                                       setCancelOrder(order);
                                       setCancelReason('');
                                     }}
-                                    className="touch-target inline-flex shrink-0 items-center justify-center rounded-xl border border-red-200 bg-white px-2.5 text-brand-danger hover:bg-red-50"
+                                    className="touch-target inline-flex shrink-0 items-center justify-center rounded-xl border border-red-200 bg-white px-2.5 text-brand-danger transition-colors hover:bg-red-50 disabled:opacity-50"
                                   >
                                     <XCircle className="h-4 w-4" />
                                   </button>
@@ -315,45 +608,49 @@ export const AdminPage: React.FC = () => {
               })}
             </div>
           )}
-        </>
+        </div>
       )}
 
-      {/* Tab B: Owner Dashboard */}
+      {/* Tab B: Owner Analytics Dashboard */}
       {tab === 'dashboard' && isOwner && (
         <div className="space-y-6">
           {dashLoading ? (
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-28 rounded-2xl" />
+                <Skeleton key={i} className="h-32 rounded-2xl" />
               ))}
             </div>
           ) : (
             dashboard && (
               <>
-                {/* 4 KPI cards */}
+                {/* 4 KPI cards with secondary sub-metrics */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {[
                     {
                       label: t.admin.kpiRevenue,
                       value: formatSom(dashboard.kpis.today_revenue, locale),
+                      sub: `${t.admin.kpiOrdersToday}: ${dashboard.kpis.today_orders_count}`,
                       icon: <TrendingUp className="h-5 w-5 text-brand-green" />,
                       tone: 'bg-brand-green-soft border-emerald-200',
                     },
                     {
                       label: t.admin.kpiReserved,
                       value: formatNumberSpaces(dashboard.kpis.reserved_orders),
+                      sub: `${t.admin.kpiCancelled}: ${dashboard.kpis.cancelled_today_count}`,
                       icon: <Package className="h-5 w-5 text-sky-700" />,
                       tone: 'bg-brand-info-soft border-sky-200',
                     },
                     {
                       label: t.admin.kpiLowStock,
                       value: formatNumberSpaces(dashboard.kpis.low_stock_count),
+                      sub: `${t.admin.kpiCashback}: ${formatSom(dashboard.kpis.cashback_issued_today, locale)}`,
                       icon: <AlertTriangle className="h-5 w-5 text-amber-700" />,
                       tone: 'bg-brand-amber-soft border-amber-200',
                     },
                     {
                       label: t.admin.kpiExpiring,
                       value: formatNumberSpaces(dashboard.kpis.expiring_soon_count),
+                      sub: `≤ 3 ${t.promos.days}`,
                       icon: <Zap className="h-5 w-5 text-red-700" />,
                       tone: 'bg-brand-danger-soft border-red-200',
                     },
@@ -362,7 +659,7 @@ export const AdminPage: React.FC = () => {
                       key={kpi.label}
                       className={`rounded-2xl border p-5 shadow-card ${kpi.tone}`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-bold uppercase tracking-wide text-slate-700">
                           {kpi.label}
                         </p>
@@ -370,6 +667,9 @@ export const AdminPage: React.FC = () => {
                       </div>
                       <p className="mt-3 font-display text-2xl font-extrabold text-brand-ink tabular-nums">
                         {kpi.value}
+                      </p>
+                      <p className="mt-1 text-xs font-medium text-slate-600 tabular-nums">
+                        {kpi.sub}
                       </p>
                     </div>
                   ))}
@@ -400,11 +700,25 @@ export const AdminPage: React.FC = () => {
                             }
                           />
                           <Tooltip
-                            formatter={(val: number) => [formatSom(val, locale), t.admin.kpiRevenue]}
-                            contentStyle={{
-                              borderRadius: '12px',
-                              border: '1px solid #E2E8F0',
-                              boxShadow: '0 10px 26px rgba(15,23,42,0.09)',
+                            content={({ active, payload, label }) => {
+                              if (!active || !payload?.length) return null;
+                              const point = payload[0].payload as {
+                                revenue: number;
+                                orders_count: number;
+                              };
+                              return (
+                                <div className="rounded-xl border border-slate-700 bg-brand-ink px-3.5 py-2.5 text-xs text-white shadow-floating">
+                                  <p className="font-bold text-amber-300">{label}</p>
+                                  <p className="mt-1 tabular-nums">
+                                    {t.admin.kpiRevenue}:{' '}
+                                    <strong>{formatSom(point.revenue, locale)}</strong>
+                                  </p>
+                                  <p className="tabular-nums text-slate-300">
+                                    {t.admin.chartOrdersLabel}:{' '}
+                                    <strong>{point.orders_count}</strong>
+                                  </p>
+                                </div>
+                              );
                             }}
                           />
                           <Bar dataKey="revenue" fill="#16A34A" radius={[8, 8, 0, 0]} />
@@ -423,7 +737,7 @@ export const AdminPage: React.FC = () => {
                       ) : (
                         dashboard.top_products.slice(0, 6).map((tp, idx) => (
                           <div
-                            key={tp.id}
+                            key={`${tp.id}-${idx}`}
                             className="flex items-center justify-between gap-3 rounded-xl bg-brand-surface p-3"
                           >
                             <div className="min-w-0">
@@ -447,44 +761,79 @@ export const AdminPage: React.FC = () => {
             )
           )}
 
-          {/* Expiry & Low-stock alerts with one-click -25% */}
+          {/* Expiry & Low-stock alerts action queue */}
           <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card">
-            <h2 className="mb-4 font-display text-base font-bold text-brand-ink">
-              {t.admin.alertsTitle}
-            </h2>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-base font-bold text-brand-ink">
+                {t.admin.alertsTitle}
+              </h2>
+              <div className="flex gap-1.5">
+                {[
+                  { id: 'all' as const, label: t.admin.alertsAll },
+                  { id: 'expiry' as const, label: `${t.admin.alertsExpiring} (${alerts?.expiring_soon?.length ?? 0})` },
+                  { id: 'stock' as const, label: `${t.admin.alertsLowStock} (${alerts?.low_stock?.length ?? 0})` },
+                ].map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setAlertFilter(chip.id)}
+                    className={`min-h-[38px] rounded-pill border px-3.5 text-xs font-semibold transition-colors tabular-nums ${
+                      alertFilter === chip.id
+                        ? 'border-brand-ink bg-brand-ink text-white'
+                        : 'border-brand-border bg-white text-brand-body hover:border-slate-300'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-left text-sm">
+              <table className="w-full min-w-[640px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-brand-border text-xs font-bold uppercase text-slate-500">
-                    <th className="py-2.5 pr-4">{locale === 'ru' ? 'Товар' : 'Mahsulot'}</th>
-                    <th className="py-2.5 pr-4">{locale === 'ru' ? 'Тип' : 'Tur'}</th>
-                    <th className="py-2.5 pr-4">{locale === 'ru' ? 'Остаток' : 'Qoldiq'}</th>
-                    <th className="py-2.5 pr-4">{locale === 'ru' ? 'Срок' : 'Muddat'}</th>
-                    <th className="py-2.5 pr-4">{locale === 'ru' ? 'Цена' : 'Narx'}</th>
-                    <th className="py-2.5 text-right">{locale === 'ru' ? 'Действие' : 'Harakat'}</th>
+                    <th className="py-2.5 pr-4">{t.admin.colProduct}</th>
+                    <th className="py-2.5 pr-4">{t.admin.colType}</th>
+                    <th className="py-2.5 pr-4">{t.admin.colStock}</th>
+                    <th className="py-2.5 pr-4">{t.admin.colExpiry}</th>
+                    <th className="py-2.5 pr-4">{t.admin.colPrice}</th>
+                    <th className="py-2.5 text-right">{t.admin.colAction}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-brand-border">
-                  {[
-                    ...(alerts?.expiring_soon || []).map((item) => ({ ...item, _type: 'expiry' as const })),
-                    ...(alerts?.low_stock || []).map((item) => ({ ...item, _type: 'stock' as const })),
-                  ].map((item) => (
-                    <tr key={`${item._type}-${item.id}`}>
-                      <td className="py-3 pr-4 font-semibold text-brand-ink">
-                        {pick(item.name_uz, item.name_ru)}
+                  {alertRows.map((item) => (
+                    <tr key={item._key} className="hover:bg-brand-surface/70">
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold text-brand-ink">
+                          {pick(item.name_uz, item.name_ru)}
+                        </p>
+                        {item.unit_label && (
+                          <p className="text-[11px] text-slate-500">{item.unit_label}</p>
+                        )}
                       </td>
                       <td className="py-3 pr-4">
                         {item._type === 'expiry' ? (
-                          <Badge variant="danger">{t.admin.alertsExpiring}</Badge>
+                          <Badge variant={item.days_to_expiry === 0 ? 'danger' : 'warning'}>
+                            {item.days_to_expiry === 0
+                              ? t.stock.expiresToday
+                              : typeof item.days_to_expiry === 'number'
+                                ? `${item.days_to_expiry} ${t.stock.expiresInDays}`
+                                : t.admin.alertsExpiring}
+                          </Badge>
                         ) : (
-                          <Badge variant="warning">{t.admin.alertsLowStock}</Badge>
+                          <Badge variant={item.stock <= 0 ? 'danger' : 'warning'}>
+                            {item.stock <= 0 ? t.stock.outOfStock : t.admin.alertsLowStock}
+                          </Badge>
                         )}
                       </td>
                       <td className="py-3 pr-4 font-semibold tabular-nums">
                         {item.stock} {t.common.pcs}
                       </td>
                       <td className="py-3 pr-4 text-xs text-slate-600 tabular-nums">
-                        {item.nearest_expiry_date ? formatDateUz(item.nearest_expiry_date, locale) : '—'}
+                        {item.nearest_expiry_date
+                          ? formatDateUz(item.nearest_expiry_date, locale)
+                          : '—'}
                       </td>
                       <td className="py-3 pr-4 font-bold tabular-nums">
                         {formatSom(item.price, locale)}
@@ -503,7 +852,7 @@ export const AdminPage: React.FC = () => {
                       </td>
                     </tr>
                   ))}
-                  {!alerts?.expiring_soon?.length && !alerts?.low_stock?.length && (
+                  {alertRows.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-sm text-slate-400">
                         {t.common.empty}
@@ -515,7 +864,7 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Audit Log */}
+          {/* Audit Log with structured diffs */}
           <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card">
             <h2 className="mb-4 font-display text-base font-bold text-brand-ink">
               {t.admin.auditLogTitle}
@@ -524,33 +873,61 @@ export const AdminPage: React.FC = () => {
               <p className="py-6 text-center text-sm text-slate-400">{t.admin.auditEmpty}</p>
             ) : (
               <div className="divide-y divide-brand-border">
-                {auditLogs.slice(0, 12).map((log) => (
-                  <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                    <div>
-                      <p className="font-semibold text-brand-ink">
-                        {log.action}{' '}
-                        <span className="font-normal text-slate-500">
-                          {log.target_type ? `· ${log.target_type}` : ''}{' '}
-                          {log.target_id ? `#${log.target_id}` : ''}
-                        </span>
-                      </p>
-                      {log.reason && <p className="text-xs text-brand-body">{log.reason}</p>}
+                {auditLogs.slice(0, 15).map((log) => {
+                  const oldSummary = summarizeAuditDiff(log.old_value);
+                  const newSummary = summarizeAuditDiff(log.new_value);
+                  return (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-start justify-between gap-3 py-3.5 text-sm"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="dark" className="font-mono text-[10px]">
+                            {log.action}
+                          </Badge>
+                          <span className="text-xs font-medium text-slate-500">
+                            {log.target_type ? log.target_type : ''}
+                            {log.target_id ? ` #${log.target_id}` : ''}
+                          </span>
+                        </div>
+                        {log.reason && (
+                          <p className="text-xs font-medium text-brand-ink">{log.reason}</p>
+                        )}
+                        {(oldSummary || newSummary) && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+                            {oldSummary && (
+                              <span className="rounded-md bg-red-50 px-2 py-0.5 text-red-800 border border-red-100">
+                                {t.admin.auditBefore}: {oldSummary}
+                              </span>
+                            )}
+                            {oldSummary && newSummary && (
+                              <ArrowRight className="h-3 w-3 text-slate-400" />
+                            )}
+                            {newSummary && (
+                              <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-800 border border-emerald-100">
+                                {t.admin.auditAfter}: {newSummary}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right text-xs text-slate-500 tabular-nums">
+                        <p className="font-semibold text-slate-700">
+                          {log.actor_name || log.actor_phone || t.admin.auditActorSystem}
+                        </p>
+                        <p>{formatDateTimeUz(log.created_at, locale)}</p>
+                      </div>
                     </div>
-                    <div className="text-right text-xs text-slate-500 tabular-nums">
-                      <p className="font-semibold text-slate-700">
-                        {log.actor_name || log.actor_phone || 'System'}
-                      </p>
-                      <p>{formatDateTimeUz(log.created_at, locale)}</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* Cancel Order Modal */}
+      {/* Cancel Order Modal with quick presets */}
       <Modal
         open={Boolean(cancelOrder)}
         onClose={() => setCancelOrder(null)}
@@ -580,21 +957,41 @@ export const AdminPage: React.FC = () => {
           </div>
         }
       >
-        <label htmlFor="cancel-reason" className="mb-1.5 block text-xs font-semibold text-brand-body">
-          {t.admin.cancelReasonLabel}
-        </label>
-        <textarea
-          id="cancel-reason"
-          rows={3}
-          required
-          value={cancelReason}
-          onChange={(e) => setCancelReason(e.target.value)}
-          placeholder={t.admin.cancelReasonPlaceholder}
-          className="w-full rounded-xl border border-brand-border p-3 text-sm text-brand-ink focus:border-brand-danger focus:outline-none"
-        />
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {cancelPresets.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setCancelReason(preset)}
+                className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  cancelReason === preset
+                    ? 'border-brand-danger bg-brand-danger-soft text-red-900'
+                    : 'border-brand-border bg-brand-surface text-brand-body hover:border-slate-300'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <div>
+            <label htmlFor="cancel-reason" className="mb-1.5 block text-xs font-semibold text-brand-body">
+              {t.admin.cancelReasonLabel}
+            </label>
+            <textarea
+              id="cancel-reason"
+              rows={3}
+              required
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder={t.admin.cancelReasonPlaceholder}
+              className="w-full rounded-xl border border-brand-border p-3 text-sm text-brand-ink focus:border-brand-danger focus:outline-none"
+            />
+          </div>
+        </div>
       </Modal>
 
-      {/* Quick -25% Discount Modal */}
+      {/* Quick -25% Discount Modal with live impact preview */}
       <Modal
         open={Boolean(discountItem)}
         onClose={() => setDiscountItem(null)}
@@ -623,17 +1020,51 @@ export const AdminPage: React.FC = () => {
           </div>
         }
       >
-        <label htmlFor="discount-reason" className="mb-1.5 block text-xs font-semibold text-brand-body">
-          {t.admin.quickDiscountReason}
-        </label>
-        <textarea
-          id="discount-reason"
-          rows={3}
-          required
-          value={discountReason}
-          onChange={(e) => setDiscountReason(e.target.value)}
-          className="w-full rounded-xl border border-brand-border p-3 text-sm text-brand-ink focus:border-brand-amber focus:outline-none"
-        />
+        <div className="space-y-4">
+          {discountPreview && (
+            <div className="rounded-2xl border border-amber-200 bg-brand-amber-soft p-4 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wide text-amber-900">
+                {t.admin.quickDiscountImpactTitle}
+              </p>
+              <div className="grid grid-cols-2 gap-3 tabular-nums">
+                <div className="rounded-xl bg-white p-3 border border-amber-200/70">
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {t.admin.quickDiscountOldPrice}
+                  </p>
+                  <p className="mt-0.5 text-base font-bold text-slate-400 line-through">
+                    {formatSom(discountPreview.oldPrice, locale)}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-white p-3 border border-emerald-200">
+                  <p className="text-[11px] font-medium text-emerald-700">
+                    {t.admin.quickDiscountNewPrice}
+                  </p>
+                  <p className="mt-0.5 text-base font-extrabold text-brand-ink">
+                    {formatSom(discountPreview.newPrice, locale)}
+                  </p>
+                </div>
+              </div>
+              <p className="text-xs font-semibold text-amber-950 tabular-nums">
+                {t.admin.quickDiscountSaving}: -{formatSom(discountPreview.saving, locale)}
+              </p>
+              <p className="text-[11px] text-amber-900/80">{t.admin.quickDiscountFlashNote}</p>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="discount-reason" className="mb-1.5 block text-xs font-semibold text-brand-body">
+              {t.admin.quickDiscountReason}
+            </label>
+            <textarea
+              id="discount-reason"
+              rows={3}
+              required
+              value={discountReason}
+              onChange={(e) => setDiscountReason(e.target.value)}
+              className="w-full rounded-xl border border-brand-border p-3 text-sm text-brand-ink focus:border-brand-amber focus:outline-none"
+            />
+          </div>
+        </div>
       </Modal>
     </div>
   );

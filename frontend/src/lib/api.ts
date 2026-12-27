@@ -5,15 +5,19 @@ import type {
   AuditLogEntry,
   AuthResponse,
   CashbackSummary,
+  CashbackTransaction,
   Category,
   CreateOrderPayload,
   Order,
+  OrderItem,
   OrderStatus,
+  PaymentMethod,
   PickupSlot,
   Product,
   ProductQueryParams,
   PromoValidationRequest,
   PromoValidationResponse,
+  ReorderResult,
   User,
 } from '../types';
 import { getStoredLocale } from '../i18n';
@@ -98,6 +102,18 @@ async function tryRefreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
+function localizedFallback(status: number): string {
+  const isRu = getStoredLocale() === 'ru';
+  if (status === 403) return isRu ? 'Доступ запрещён (403)' : 'Ruxsat berilmagan (403)';
+  if (status === 404) return isRu ? 'Данные не найдены (404)' : "Ma'lumot topilmadi (404)";
+  if (status === 409) {
+    return isRu
+      ? 'Недостаточно остатка или конфликт состояния (409)'
+      : 'Zaxira yetarli emas yoki holat mos kelmadi (409)';
+  }
+  return isRu ? `Ошибка сервера (${status})` : `Server xatoligi (${status})`;
+}
+
 function extractErrorMessage(payload: unknown, fallback: string): string {
   if (!payload) return fallback;
   if (typeof payload === 'string') return payload;
@@ -120,6 +136,289 @@ function unwrapList<T>(data: unknown): T[] {
     return (data as { results: T[] }).results;
   }
   return [];
+}
+
+function normalizeStatus(raw: unknown): OrderStatus {
+  const value = String(raw ?? 'received').toLowerCase();
+  if (value === 'pending' || value === 'new' || value === 'reserved') return 'received';
+  if (value === 'preparing' || value === 'ready' || value === 'completed' || value === 'cancelled') {
+    return value;
+  }
+  return 'received';
+}
+
+function normalizePaymentMethod(raw: unknown): PaymentMethod {
+  return String(raw ?? '').toLowerCase() === 'online' ? 'online' : 'pickup';
+}
+
+function normalizeUser(raw: Record<string, unknown>): User {
+  return {
+    id: Number(raw.id ?? 0),
+    phone: String(raw.phone ?? ''),
+    full_name: String(raw.full_name ?? ''),
+    role: (raw.role as User['role']) || 'customer',
+    telegram_id: (raw.telegram_id as number | null | undefined) ?? null,
+    telegram_username: (raw.telegram_username as string | null | undefined) ?? null,
+    loyalty_code: String(raw.loyalty_code ?? raw.qr_code ?? ''),
+    loyalty_tier: (raw.loyalty_tier as string | undefined) || '3% VIP',
+    cashback_balance: Number(raw.cashback_balance ?? 0),
+    preferred_language: ((raw.preferred_language ?? raw.language) as User['preferred_language']) || 'uz',
+    is_verified: Boolean(raw.is_verified),
+    created_at: raw.created_at as string | undefined,
+  };
+}
+
+function normalizeCategory(raw: Record<string, unknown>): Category {
+  return {
+    id: Number(raw.id ?? 0),
+    slug: String(raw.slug ?? ''),
+    name_uz: String(raw.name_uz ?? ''),
+    name_ru: String(raw.name_ru ?? raw.name_uz ?? ''),
+    icon: (raw.icon as string | null | undefined) ?? null,
+    image: (raw.image as string | null | undefined) ?? null,
+    products_count: Number(raw.products_count ?? raw.product_count ?? 0),
+    sort_order: typeof raw.sort_order === 'number' ? raw.sort_order : undefined,
+  };
+}
+
+function normalizeProduct(raw: Record<string, unknown>): Product {
+  const stock = Number(raw.stock ?? raw.available_stock ?? 0);
+  const oldPrice = raw.original_price ?? raw.old_price;
+  const price = Number(raw.price ?? 0);
+  return {
+    id: Number(raw.id ?? raw.product_id ?? 0),
+    slug: String(raw.slug ?? raw.product_slug ?? ''),
+    name_uz: String(raw.name_uz ?? raw.product_name_uz ?? ''),
+    name_ru: String(raw.name_ru ?? raw.product_name_ru ?? raw.name_uz ?? ''),
+    description_uz: String(raw.description_uz ?? raw.desc_uz ?? ''),
+    description_ru: String(raw.description_ru ?? raw.desc_ru ?? ''),
+    category: (raw.category as Product['category']) ?? null,
+    category_slug: raw.category_slug ? String(raw.category_slug) : undefined,
+    category_name_uz: raw.category_name_uz ? String(raw.category_name_uz) : undefined,
+    category_name_ru: raw.category_name_ru ? String(raw.category_name_ru) : undefined,
+    price,
+    original_price: typeof oldPrice === 'number' ? oldPrice : null,
+    discount_percent: Number(raw.discount_percent ?? 0),
+    final_price: typeof raw.final_price === 'number' ? raw.final_price : undefined,
+    unit_label: String(raw.unit_label ?? raw.unit ?? ''),
+    stock,
+    stock_status: (raw.stock_status as Product['stock_status']) ?? undefined,
+    image: (raw.image ?? raw.image_url ?? null) as string | null,
+    gallery: Array.isArray(raw.gallery)
+      ? (raw.gallery as string[])
+      : Array.isArray(raw.gallery_urls)
+        ? (raw.gallery_urls as string[])
+        : [],
+    is_flash_sale: Boolean(raw.is_flash_sale),
+    is_on_sale: Boolean(raw.is_on_sale ?? (typeof oldPrice === 'number' && oldPrice > price)),
+    is_popular: Boolean(raw.is_popular),
+    is_favorite: Boolean(raw.is_favorite ?? raw.is_favorited),
+    nearest_expiry_date: (raw.nearest_expiry_date as string | null | undefined) ?? null,
+    nutrition: (raw.nutrition as Product['nutrition']) ?? null,
+  };
+}
+
+function normalizePickupSlot(raw: Record<string, unknown>): PickupSlot {
+  return {
+    id: Number(raw.id ?? 0),
+    code: raw.code ? String(raw.code) : undefined,
+    label_uz: String(raw.label_uz ?? ''),
+    label_ru: String(raw.label_ru ?? raw.label_uz ?? ''),
+    start_time: (raw.start_time as string | null | undefined) ?? null,
+    end_time: (raw.end_time as string | null | undefined) ?? null,
+    is_express: Boolean(raw.is_express),
+    max_orders: typeof raw.max_orders === 'number' ? raw.max_orders : undefined,
+    current_orders: typeof raw.current_orders === 'number' ? raw.current_orders : undefined,
+    is_available: raw.is_available !== false,
+  };
+}
+
+function normalizeOrderItem(raw: Record<string, unknown>): OrderItem {
+  return {
+    id: typeof raw.id === 'number' ? raw.id : undefined,
+    product_id: Number(raw.product_id ?? 0),
+    product_slug: raw.product_slug ? String(raw.product_slug) : undefined,
+    product_name_uz: String(raw.product_name_uz ?? ''),
+    product_name_ru: raw.product_name_ru ? String(raw.product_name_ru) : undefined,
+    unit_price: Number(raw.unit_price ?? 0),
+    quantity: Number(raw.quantity ?? 1),
+    line_total: Number(raw.line_total ?? 0),
+    image: (raw.image ?? raw.image_url ?? null) as string | null,
+    unit_label: raw.unit_label || raw.unit ? String(raw.unit_label ?? raw.unit) : undefined,
+  };
+}
+
+function normalizeOrder(raw: Record<string, unknown>): Order {
+  const slotRaw = raw.pickup_slot;
+  const slotObj =
+    slotRaw && typeof slotRaw === 'object'
+      ? normalizePickupSlot(slotRaw as Record<string, unknown>)
+      : null;
+
+  return {
+    id: typeof raw.id === 'number' ? raw.id : undefined,
+    code: String(raw.code ?? ''),
+    tracking_token: raw.tracking_token ? String(raw.tracking_token) : undefined,
+    status: normalizeStatus(raw.status),
+    payment_method: normalizePaymentMethod(raw.payment_method),
+    payment_status: raw.payment_status ? String(raw.payment_status) : undefined,
+    customer_name: String(raw.customer_name ?? ''),
+    customer_phone: String(raw.customer_phone ?? ''),
+    pickup_slot: slotObj,
+    pickup_slot_label_uz: raw.pickup_slot_label_uz ? String(raw.pickup_slot_label_uz) : undefined,
+    pickup_slot_label_ru: raw.pickup_slot_label_ru ? String(raw.pickup_slot_label_ru) : undefined,
+    items: Array.isArray(raw.items)
+      ? raw.items.map((item) => normalizeOrderItem(item as Record<string, unknown>))
+      : [],
+    subtotal: Number(raw.subtotal ?? 0),
+    promo_code: raw.promo_code ? String(raw.promo_code) : null,
+    discount_amount: Number(raw.discount_amount ?? raw.promo_discount ?? 0),
+    cashback_used: Number(raw.cashback_used ?? 0),
+    cashback_earned: typeof raw.cashback_earned === 'number' ? raw.cashback_earned : 0,
+    total: Number(raw.total ?? 0),
+    note: raw.note ? String(raw.note) : undefined,
+    cancel_reason: (raw.cancel_reason as string | null | undefined) ?? null,
+    qr_payload: raw.qr_payload ? String(raw.qr_payload) : undefined,
+    telegram_deeplink: raw.telegram_deeplink || raw.telegram_deep_link
+      ? String(raw.telegram_deeplink ?? raw.telegram_deep_link)
+      : undefined,
+    telegram_subscribed: Boolean(raw.telegram_subscribed),
+    created_at: String(raw.created_at ?? ''),
+    updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
+  };
+}
+
+function normalizeCashback(data: unknown): CashbackSummary {
+  if (data && typeof data === 'object' && !Array.isArray(data) && !('results' in data)) {
+    const obj = data as Record<string, unknown>;
+    const txs = Array.isArray(obj.transactions) ? obj.transactions : [];
+    return {
+      balance: Number(obj.balance ?? 0),
+      rate_percent: typeof obj.rate_percent === 'number' ? obj.rate_percent : 3,
+      tier: obj.tier ? String(obj.tier) : '3% VIP',
+      loyalty_code: obj.loyalty_code ? String(obj.loyalty_code) : undefined,
+      transactions: txs.map((tx) => {
+        const row = tx as Record<string, unknown>;
+        return {
+          id: Number(row.id ?? 0),
+          amount: Number(row.amount ?? 0),
+          balance_after: typeof row.balance_after === 'number' ? row.balance_after : undefined,
+          type: (row.type ?? row.tx_type ?? 'earn') as CashbackTransaction['type'],
+          description: String(row.description ?? row.note ?? ''),
+          order_code: (row.order_code as string | null | undefined) ?? null,
+          created_at: String(row.created_at ?? ''),
+        };
+      }),
+    };
+  }
+  const rows = unwrapList<Record<string, unknown>>(data);
+  const transactions: CashbackTransaction[] = rows.map((row) => ({
+    id: Number(row.id ?? 0),
+    amount: Number(row.amount ?? 0),
+    balance_after: typeof row.balance_after === 'number' ? row.balance_after : undefined,
+    type: (row.tx_type ?? row.type ?? 'earn') as CashbackTransaction['type'],
+    description: String(row.note ?? row.description ?? ''),
+    order_code: (row.order_code as string | null | undefined) ?? null,
+    created_at: String(row.created_at ?? ''),
+  }));
+  const latestBalance = transactions.length > 0 && typeof transactions[0].balance_after === 'number'
+    ? transactions[0].balance_after
+    : 0;
+  return {
+    balance: latestBalance,
+    rate_percent: 3,
+    tier: '3% VIP',
+    transactions,
+  };
+}
+
+function normalizeDashboard(raw: Record<string, unknown>): AdminDashboard {
+  const k = (raw.kpis || {}) as Record<string, unknown>;
+  const salesRaw = Array.isArray(raw.sales_7d) ? raw.sales_7d : [];
+  const topRaw = Array.isArray(raw.top_products) ? raw.top_products : [];
+  return {
+    kpis: {
+      today_revenue: Number(k.today_revenue ?? 0),
+      reserved_orders: Number(k.reserved_orders ?? 0),
+      low_stock_count: Number(k.low_stock_count ?? 0),
+      expiring_soon_count: Number(k.expiring_soon_count ?? 0),
+      today_orders_count: Number(k.today_orders_count ?? 0),
+      cancelled_today_count: Number(k.cancelled_today_count ?? 0),
+      cashback_issued_today: Number(k.cashback_issued_today ?? 0),
+    },
+    sales_7d: salesRaw.map((row) => {
+      const pt = row as Record<string, unknown>;
+      return {
+        date: String(pt.date ?? ''),
+        label: String(pt.label ?? pt.date ?? ''),
+        revenue: Number(pt.revenue ?? 0),
+        orders_count: Number(pt.orders_count ?? 0),
+      };
+    }),
+    top_products: topRaw.map((row) => {
+      const tp = row as Record<string, unknown>;
+      return {
+        id: Number(tp.id ?? tp.product_id ?? 0),
+        name_uz: String(tp.name_uz ?? ''),
+        name_ru: tp.name_ru ? String(tp.name_ru) : undefined,
+        quantity_sold: Number(tp.quantity_sold ?? tp.qty_sold ?? 0),
+        revenue: Number(tp.revenue ?? 0),
+      };
+    }),
+  };
+}
+
+function normalizeAlerts(raw: Record<string, unknown>): AdminAlerts {
+  const mapItem = (entry: Record<string, unknown>) => ({
+    id: Number(entry.product_id ?? entry.id ?? 0),
+    batch_id: typeof entry.batch_id === 'number' ? entry.batch_id : undefined,
+    slug: entry.slug ? String(entry.slug) : undefined,
+    name_uz: String(entry.name_uz ?? ''),
+    name_ru: entry.name_ru ? String(entry.name_ru) : undefined,
+    unit_label: entry.unit ? String(entry.unit) : undefined,
+    stock: Number(entry.quantity ?? entry.available_stock ?? entry.stock ?? 0),
+    price: Number(entry.price ?? 0),
+    old_price: typeof entry.old_price === 'number' ? entry.old_price : null,
+    discount_percent: typeof entry.discount_percent === 'number' ? entry.discount_percent : undefined,
+    nearest_expiry_date: (entry.expiry_date ?? entry.nearest_expiry_date ?? null) as string | null,
+    days_to_expiry:
+      typeof entry.days_left === 'number'
+        ? entry.days_left
+        : typeof entry.days_to_expiry === 'number'
+          ? entry.days_to_expiry
+          : null,
+    is_flash_sale: Boolean(entry.is_flash_sale),
+  });
+
+  return {
+    low_stock: Array.isArray(raw.low_stock)
+      ? raw.low_stock.map((i) => mapItem(i as Record<string, unknown>))
+      : [],
+    expiring_soon: Array.isArray(raw.expiring_soon)
+      ? raw.expiring_soon.map((i) => mapItem(i as Record<string, unknown>))
+      : [],
+  };
+}
+
+function normalizeAuditLog(raw: Record<string, unknown>): AuditLogEntry {
+  return {
+    id: Number(raw.id ?? 0),
+    actor_name: raw.actor_name ? String(raw.actor_name) : undefined,
+    actor_phone: raw.actor_phone ? String(raw.actor_phone) : undefined,
+    action: String(raw.action ?? ''),
+    target_type: raw.target_type || raw.entity_type ? String(raw.target_type ?? raw.entity_type) : undefined,
+    target_id: (raw.target_id ?? raw.entity_id) as string | number | undefined,
+    old_value:
+      raw.old_value && typeof raw.old_value === 'object'
+        ? (raw.old_value as Record<string, unknown>)
+        : null,
+    new_value:
+      raw.new_value && typeof raw.new_value === 'object'
+        ? (raw.new_value as Record<string, unknown>)
+        : null,
+    reason: raw.reason ? String(raw.reason) : undefined,
+    created_at: String(raw.created_at ?? ''),
+  };
 }
 
 interface RequestOptions {
@@ -171,13 +470,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const payload: unknown = isJson ? await res.json().catch(() => null) : await res.text().catch(() => '');
 
   if (!res.ok) {
-    const fallback = res.status === 403
-      ? 'Ruxsat berilmagan (403)'
-      : res.status === 404
-        ? 'Ma’lumot topilmadi (404)'
-        : `Server xatoligi (${res.status})`;
     throw new ApiError(
-      extractErrorMessage(payload, fallback),
+      extractErrorMessage(payload, localizedFallback(res.status)),
       res.status,
       payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : undefined,
     );
@@ -188,33 +482,51 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 export const api = {
   // Auth
-  login(phone: string, password: string): Promise<AuthResponse> {
-    return request<AuthResponse>('/auth/login/', {
+  async login(phone: string, password: string): Promise<AuthResponse> {
+    const data = await request<Record<string, unknown>>('/auth/login/', {
       method: 'POST',
       body: { phone, password },
       auth: false,
     });
+    return {
+      user: normalizeUser((data.user || {}) as Record<string, unknown>),
+      access: data.access as string | undefined,
+      refresh: data.refresh as string | undefined,
+      tokens: data.tokens as AuthResponse['tokens'],
+    };
   },
-  register(phone: string, password: string, full_name: string): Promise<AuthResponse> {
-    return request<AuthResponse>('/auth/register/', {
+  async register(phone: string, password: string, full_name: string): Promise<AuthResponse> {
+    const data = await request<Record<string, unknown>>('/auth/register/', {
       method: 'POST',
       body: { phone, password, full_name },
       auth: false,
     });
+    return {
+      user: normalizeUser((data.user || {}) as Record<string, unknown>),
+      access: data.access as string | undefined,
+      refresh: data.refresh as string | undefined,
+      tokens: data.tokens as AuthResponse['tokens'],
+    };
   },
-  requestOtp(phone: string): Promise<{ message?: string; dev_code?: string }> {
+  requestOtp(phone: string): Promise<{ detail?: string; message?: string; dev_code?: string }> {
     return request('/auth/otp/request/', {
       method: 'POST',
       body: { phone },
       auth: false,
     });
   },
-  verifyOtp(phone: string, code: string, full_name?: string): Promise<AuthResponse> {
-    return request<AuthResponse>('/auth/otp/verify/', {
+  async verifyOtp(phone: string, code: string, full_name?: string): Promise<AuthResponse> {
+    const data = await request<Record<string, unknown>>('/auth/otp/verify/', {
       method: 'POST',
       body: full_name ? { phone, code, full_name } : { phone, code },
       auth: false,
     });
+    return {
+      user: normalizeUser((data.user || {}) as Record<string, unknown>),
+      access: data.access as string | undefined,
+      refresh: data.refresh as string | undefined,
+      tokens: data.tokens as AuthResponse['tokens'],
+    };
   },
   logout(refresh: string): Promise<void> {
     return request<void>('/auth/logout/', {
@@ -224,18 +536,24 @@ export const api = {
   },
 
   // Profile
-  getMe(): Promise<User> {
-    return request<User>('/me/');
+  async getMe(): Promise<User> {
+    const data = await request<Record<string, unknown>>('/me/');
+    return normalizeUser(data);
   },
-  updateMe(payload: Partial<Pick<User, 'full_name' | 'preferred_language'>>): Promise<User> {
-    return request<User>('/me/', { method: 'PATCH', body: payload });
+  async updateMe(payload: Partial<Pick<User, 'full_name' | 'preferred_language'>>): Promise<User> {
+    const body: Record<string, unknown> = {};
+    if (payload.full_name !== undefined) body.full_name = payload.full_name;
+    if (payload.preferred_language !== undefined) body.language = payload.preferred_language;
+    const data = await request<Record<string, unknown>>('/me/', { method: 'PATCH', body });
+    return normalizeUser(data);
   },
-  getCashback(): Promise<CashbackSummary> {
-    return request<CashbackSummary>('/me/cashback/');
+  async getCashback(): Promise<CashbackSummary> {
+    const data = await request<unknown>('/me/cashback/');
+    return normalizeCashback(data);
   },
   async getFavorites(): Promise<Product[]> {
     const data = await request<unknown>('/me/favorites/');
-    return unwrapList<Product>(data);
+    return unwrapList<Record<string, unknown>>(data).map(normalizeProduct);
   },
   addFavorite(productId: number): Promise<void> {
     return request<void>(`/me/favorites/${productId}/`, { method: 'POST' });
@@ -245,13 +563,13 @@ export const api = {
   },
   async getMyOrders(): Promise<Order[]> {
     const data = await request<unknown>('/me/orders/');
-    return unwrapList<Order>(data);
+    return unwrapList<Record<string, unknown>>(data).map(normalizeOrder);
   },
 
   // Catalog
   async getCategories(): Promise<Category[]> {
     const data = await request<unknown>('/categories/', { auth: false });
-    return unwrapList<Category>(data);
+    return unwrapList<Record<string, unknown>>(data).map(normalizeCategory);
   },
   async getProducts(params: ProductQueryParams = {}): Promise<Product[]> {
     const sp = new URLSearchParams();
@@ -263,14 +581,15 @@ export const api = {
     if (params.sort) sp.set('sort', params.sort);
     const qs = sp.toString();
     const data = await request<unknown>(`/products/${qs ? `?${qs}` : ''}`);
-    return unwrapList<Product>(data);
+    return unwrapList<Record<string, unknown>>(data).map(normalizeProduct);
   },
-  getProduct(slug: string): Promise<Product> {
-    return request<Product>(`/products/${encodeURIComponent(slug)}/`);
+  async getProduct(slug: string): Promise<Product> {
+    const data = await request<Record<string, unknown>>(`/products/${encodeURIComponent(slug)}/`);
+    return normalizeProduct(data);
   },
   async getPickupSlots(): Promise<PickupSlot[]> {
     const data = await request<unknown>('/pickup-slots/', { auth: false });
-    return unwrapList<PickupSlot>(data);
+    return unwrapList<Record<string, unknown>>(data).map(normalizePickupSlot);
   },
 
   // Promo & Orders
@@ -280,23 +599,49 @@ export const api = {
       body: payload,
     });
   },
-  createOrder(payload: CreateOrderPayload, idempotencyKey: string): Promise<Order> {
-    return request<Order>('/orders/', {
+  async createOrder(payload: CreateOrderPayload, idempotencyKey: string): Promise<Order> {
+    const data = await request<Record<string, unknown>>('/orders/', {
       method: 'POST',
       body: payload,
       headers: {
         'Idempotency-Key': idempotencyKey,
       },
     });
+    return normalizeOrder(data);
   },
-  getOrder(code: string, token?: string | null): Promise<Order> {
+  async getOrder(code: string, token?: string | null): Promise<Order> {
     const cleanCode = encodeURIComponent(code.replace(/^#/, ''));
     const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-    return request<Order>(`/orders/${cleanCode}/${qs}`);
+    const data = await request<Record<string, unknown>>(`/orders/${cleanCode}/${qs}`);
+    return normalizeOrder(data);
   },
-  reorder(code: string): Promise<{ items?: Array<{ product: Product; quantity: number }>; order?: Order }> {
+  async reorder(code: string): Promise<ReorderResult> {
     const cleanCode = encodeURIComponent(code.replace(/^#/, ''));
-    return request(`/orders/${cleanCode}/reorder/`, { method: 'POST' });
+    const data = await request<Record<string, unknown>>(`/orders/${cleanCode}/reorder/`, {
+      method: 'POST',
+    });
+    const rawItems = Array.isArray(data.items) ? data.items : [];
+    const warnings = Array.isArray(data.warnings) ? data.warnings.map(String) : [];
+    const items: Array<{ product: Product; quantity: number }> = [];
+    for (const entry of rawItems) {
+      const row = entry as Record<string, unknown>;
+      if (row.product && typeof row.product === 'object') {
+        items.push({
+          product: normalizeProduct(row.product as Record<string, unknown>),
+          quantity: Number(row.quantity ?? 1),
+        });
+      } else if (row.can_add !== false && Number(row.available_qty ?? 0) > 0) {
+        const qty = Math.min(Number(row.requested_qty ?? 1), Number(row.available_qty ?? 1));
+        items.push({
+          product: normalizeProduct({
+            ...row,
+            available_stock: row.available_qty,
+          }),
+          quantity: Math.max(1, qty),
+        });
+      }
+    }
+    return { items, warnings };
   },
 
   // Admin
@@ -306,29 +651,37 @@ export const api = {
     if (params.pickup_slot) sp.set('pickup_slot', params.pickup_slot);
     const qs = sp.toString();
     const data = await request<unknown>(`/admin/orders/${qs ? `?${qs}` : ''}`);
-    return unwrapList<Order>(data);
+    return unwrapList<Record<string, unknown>>(data).map(normalizeOrder);
   },
-  transitionOrder(code: string, target_status: OrderStatus, reason?: string): Promise<Order> {
+  async transitionOrder(code: string, target_status: OrderStatus, reason?: string): Promise<Order> {
     const cleanCode = encodeURIComponent(code.replace(/^#/, ''));
-    return request<Order>(`/admin/orders/${cleanCode}/transition/`, {
+    const data = await request<Record<string, unknown>>(`/admin/orders/${cleanCode}/transition/`, {
       method: 'POST',
       body: reason ? { target_status, reason } : { target_status },
     });
+    return normalizeOrder(data);
   },
-  getAdminDashboard(): Promise<AdminDashboard> {
-    return request<AdminDashboard>('/admin/dashboard/');
+  async getAdminDashboard(): Promise<AdminDashboard> {
+    const data = await request<Record<string, unknown>>('/admin/dashboard/');
+    return normalizeDashboard(data);
   },
-  getAdminAlerts(): Promise<AdminAlerts> {
-    return request<AdminAlerts>('/admin/alerts/');
+  async getAdminAlerts(): Promise<AdminAlerts> {
+    const data = await request<Record<string, unknown>>('/admin/alerts/');
+    return normalizeAlerts(data);
   },
-  quickDiscount(productId: number, discount_percent: number, reason: string): Promise<Product> {
-    return request<Product>(`/admin/products/${productId}/quick-discount/`, {
+  async quickDiscount(productId: number, discount_percent: number, reason: string): Promise<Product> {
+    const data = await request<Record<string, unknown>>(`/admin/products/${productId}/quick-discount/`, {
       method: 'POST',
       body: { discount_percent, reason },
     });
+    return normalizeProduct(data);
   },
-  async getAuditLogs(): Promise<AuditLogEntry[]> {
-    const data = await request<unknown>('/admin/audit-logs/');
-    return unwrapList<AuditLogEntry>(data);
+  async getAuditLogs(params: { limit?: number; action?: string } = {}): Promise<AuditLogEntry[]> {
+    const sp = new URLSearchParams();
+    if (params.limit) sp.set('limit', String(params.limit));
+    if (params.action) sp.set('action', params.action);
+    const qs = sp.toString();
+    const data = await request<unknown>(`/admin/audit-logs/${qs ? `?${qs}` : ''}`);
+    return unwrapList<Record<string, unknown>>(data).map(normalizeAuditLog);
   },
 };

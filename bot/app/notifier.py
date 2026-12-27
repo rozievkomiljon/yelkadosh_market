@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 from typing import Any
 
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -68,7 +69,13 @@ def format_order_created(
     )
     customer = payload.get("customer_name") or payload.get("user_name") or "Mehmon"
     phone = payload.get("phone") or payload.get("customer_phone") or "—"
-    pickup_time = payload.get("pickup_time") or payload.get("slot") or ""
+    pickup_time = (
+        payload.get("pickup_time")
+        or payload.get("slot")
+        or (payload.get("pickup_slot_label_ru") if lang == "ru" else payload.get("pickup_slot_label_uz"))
+        or payload.get("pickup_slot_label_uz")
+        or ""
+    )
     payment = payload.get("payment_method") or ""
     note = payload.get("note") or payload.get("comment") or ""
     total = format_som(payload.get("total", 0))
@@ -235,12 +242,19 @@ def format_owner_alert(payload: dict[str, Any], lang: str = "uz") -> str:
     return "\n".join(lines)
 
 
+def _localized_item_name(item: dict[str, Any], lang: str) -> str:
+    if lang == "ru":
+        return str(item.get("name_ru") or item.get("name") or item.get("product_name") or item.get("name_uz") or "—")
+    return str(item.get("name_uz") or item.get("name") or item.get("product_name") or item.get("name_ru") or "—")
+
+
 def format_morning_digest(payload: dict[str, Any], lang: str = "uz") -> str:
     """Format daily morning operational digest."""
     date = escape_html(payload.get("date") or "—")
     open_orders = int(payload.get("open_orders_count", payload.get("reserved_count", 0)))
     low_stock = int(payload.get("low_stock_count", 0))
-    expiring = int(payload.get("expiring_soon_count", 0))
+    expiring_items = payload.get("expiring_items") or payload.get("items") or []
+    expiring = int(payload.get("expiring_soon_count", payload.get("count", len(expiring_items))))
     active_deals = int(payload.get("active_deals_count", 0))
 
     if lang == "ru":
@@ -262,13 +276,12 @@ def format_morning_digest(payload: dict[str, Any], lang: str = "uz") -> str:
             f"🔥 Faol aksiyalar: <b>{active_deals}</b> ta",
         ]
 
-    expiring_items = payload.get("expiring_items") or []
     if expiring_items:
         header = "\n<b>Muddati yaqin:</b>" if lang == "uz" else "\n<b>Скоро истекает:</b>"
         lines.append(header)
         for item in expiring_items[:5]:
             if isinstance(item, dict):
-                name = item.get("name") or item.get("product_name") or "—"
+                name = _localized_item_name(item, lang)
                 exp = item.get("expires_at") or item.get("expiry_date") or ""
                 lines.append(f"• {escape_html(name)}" + (f" ({escape_html(exp)})" if exp else ""))
             else:
@@ -320,8 +333,8 @@ def format_nightly_digest(payload: dict[str, Any], lang: str = "uz") -> str:
         lines.append(top_header)
         for idx, item in enumerate(top_products[:5], start=1):
             if isinstance(item, dict):
-                name = item.get("name") or item.get("product_name") or "—"
-                qty = item.get("qty") or item.get("quantity") or 0
+                name = _localized_item_name(item, lang)
+                qty = item.get("qty_sold") or item.get("qty") or item.get("quantity") or 0
                 lines.append(f"{idx}. {escape_html(name)} ({qty}x)")
             else:
                 lines.append(f"{idx}. {escape_html(item)}")
@@ -334,13 +347,28 @@ async def _send_safe(
     chat_id: int,
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
+    *,
+    max_retries: int = 2,
 ) -> bool:
-    try:
-        await bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
-        return True
-    except TelegramAPIError as exc:
-        logger.warning("Failed to deliver Telegram message to chat_id=%s: %s", chat_id, exc)
-        return False
+    for attempt in range(max_retries + 1):
+        try:
+            await bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
+            return True
+        except TelegramRetryAfter as exc:
+            if attempt >= max_retries:
+                logger.warning("Rate limited permanently for chat_id=%s: %s", chat_id, exc)
+                return False
+            wait_seconds = min(float(getattr(exc, "retry_after", 1.0) or 1.0), 10.0)
+            await asyncio.sleep(wait_seconds)
+        except TelegramNetworkError as exc:
+            if attempt >= max_retries:
+                logger.warning("Network error delivering to chat_id=%s: %s", chat_id, exc)
+                return False
+            await asyncio.sleep(0.5 * (2**attempt))
+        except TelegramAPIError as exc:
+            logger.warning("Failed to deliver Telegram message to chat_id=%s: %s", chat_id, exc)
+            return False
+    return False
 
 
 def _unique_chat_ids(*groups: list[int]) -> list[int]:
@@ -377,7 +405,8 @@ async def dispatch_event(
 
     if event == "order_status_changed":
         raw_target = (
-            payload.get("telegram_id")
+            payload.get("telegram_chat_id")
+            or payload.get("telegram_id")
             or payload.get("customer_telegram_id")
             or payload.get("chat_id")
             or payload.get("customer_chat_id")

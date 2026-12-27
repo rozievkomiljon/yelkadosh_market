@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 from urllib.parse import quote
@@ -9,6 +10,7 @@ from urllib.parse import quote
 import httpx
 
 logger = logging.getLogger(__name__)
+TRANSIENT_STATUS_CODES = frozenset({429, 502, 503, 504})
 
 
 class InternalAPIError(Exception):
@@ -66,11 +68,15 @@ class DjangoInternalClient:
         base_url: str,
         internal_service_key: str,
         timeout: float = 10.0,
+        max_retries: int = 2,
+        retry_backoff: float = 0.25,
         transport: httpx.AsyncBaseTransport | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.internal_service_key = internal_service_key
+        self.max_retries = max(0, int(max_retries))
+        self.retry_backoff = max(0.0, float(retry_backoff))
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             base_url=self.base_url,
@@ -109,17 +115,37 @@ class DjangoInternalClient:
     ) -> dict[str, Any]:
         normalized_path = path if path.startswith("/") else f"/{path}"
         url = f"{self.base_url}{normalized_path}"
-        try:
-            response = await self._client.request(
-                method=method,
-                url=url,
-                headers=self._headers(telegram_user_id=telegram_user_id),
-                params=params,
-                json=json_body,
-            )
-        except httpx.RequestError as exc:
-            logger.warning("Internal API network error on %s %s: %s", method, normalized_path, exc)
-            raise InternalAPIError(f"Network error: {exc}") from exc
+        allow_retry = method.upper() == "GET"
+        response: httpx.Response | None = None
+        max_attempts = (self.max_retries + 1) if allow_retry else 1
+
+        for attempt in range(max_attempts):
+            try:
+                response = await self._client.request(
+                    method=method,
+                    url=url,
+                    headers=self._headers(telegram_user_id=telegram_user_id),
+                    params=params,
+                    json=json_body,
+                )
+            except httpx.RequestError as exc:
+                if allow_retry and attempt + 1 < max_attempts:
+                    await asyncio.sleep(self.retry_backoff * (2**attempt))
+                    continue
+                logger.warning("Internal API network error on %s %s: %s", method, normalized_path, exc)
+                raise InternalAPIError(f"Network error: {exc}") from exc
+
+            if allow_retry and response.status_code in TRANSIENT_STATUS_CODES and attempt + 1 < max_attempts:
+                retry_after = response.headers.get("Retry-After")
+                try:
+                    delay = min(float(retry_after), 5.0) if retry_after else self.retry_backoff * (2**attempt)
+                except ValueError:
+                    delay = self.retry_backoff * (2**attempt)
+                await asyncio.sleep(delay)
+                continue
+            break
+
+        assert response is not None
 
         if response.status_code >= 400:
             detail, payload = _extract_error_detail(response)

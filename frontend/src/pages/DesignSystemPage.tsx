@@ -118,7 +118,7 @@ export const DesignSystemPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-lg font-bold text-brand-ink">StatusStepper</h2>
           <div className="flex flex-wrap gap-1.5">
-            {(['pending', 'preparing', 'ready', 'completed', 'cancelled'] as const).map((s) => (
+            {(['received', 'preparing', 'ready', 'completed', 'cancelled'] as const).map((s) => (
               <Button
                 key={s}
                 size="sm"

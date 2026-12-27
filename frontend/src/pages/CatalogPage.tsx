@@ -19,14 +19,16 @@ export const CatalogPage: React.FC = () => {
 
   const initialCategory = searchParams.get('category') || '';
   const initialSearch = searchParams.get('search') || '';
+  const initialOnSale = searchParams.get('on_sale') === 'true';
+  const initialFlashSale = searchParams.get('is_flash_sale') === 'true';
 
   const [searchInput, setSearchInput] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [sort, setSort] = useState<SortOption>('popular');
   const [inStock, setInStock] = useState(false);
-  const [onSale, setOnSale] = useState(false);
-  const [isFlashSale, setIsFlashSale] = useState(false);
+  const [onSale, setOnSale] = useState(initialOnSale);
+  const [isFlashSale, setIsFlashSale] = useState(initialFlashSale);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   useEffect(() => {
@@ -128,7 +130,7 @@ export const CatalogPage: React.FC = () => {
       </div>
 
       {/* Controls */}
-      <div className="mb-6 space-y-4 rounded-2xl border border-brand-border bg-white p-4 shadow-card">
+      <div className="mb-6 space-y-4 rounded-2xl border border-brand-border bg-white p-4 shadow-card sm:p-5">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="relative md:col-span-8">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
@@ -228,7 +230,10 @@ export const CatalogPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-brand-body tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-body tabular-nums">
+              {isFetching && (
+                <span className="h-2 w-2 rounded-full bg-brand-green animate-pulse" aria-hidden="true" />
+              )}
               {isFetching ? t.common.loading : `${products.length} ${t.catalog.resultsCount}`}
             </span>
             {hasFilters && (
@@ -243,6 +248,55 @@ export const CatalogPage: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Active filter chips */}
+        {hasFilters && (
+          <div className="flex flex-wrap gap-2 border-t border-brand-border pt-3">
+            {debouncedSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput('');
+                  setDebouncedSearch('');
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-pill border border-emerald-200 bg-brand-green-soft px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                <span>«{debouncedSearch}»</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {inStock && (
+              <button
+                type="button"
+                onClick={() => setInStock(false)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-pill border border-emerald-200 bg-brand-green-soft px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+              >
+                <span>{t.catalog.filterInStock}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {onSale && (
+              <button
+                type="button"
+                onClick={() => setOnSale(false)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-pill border border-amber-200 bg-brand-amber-soft px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <span>{t.catalog.filterOnSale}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {isFlashSale && (
+              <button
+                type="button"
+                onClick={() => setIsFlashSale(false)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-pill border border-slate-700 bg-brand-ink px-3 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <span>{t.catalog.filterFlashSale}</span>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Results grid */}

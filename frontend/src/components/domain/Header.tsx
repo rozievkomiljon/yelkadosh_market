@@ -51,7 +51,7 @@ export const Header: React.FC = () => {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
+        <nav className="hidden items-center gap-1 md:flex" aria-label={t.nav.mainMenu}>
           {navItems.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={linkClass}>
               {item.label}
@@ -110,7 +110,7 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label="Menu"
+            aria-label={t.nav.openMenu}
             className="touch-target inline-flex items-center justify-center rounded-xl border border-brand-border text-brand-ink hover:bg-slate-100 md:hidden"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

@@ -2,7 +2,8 @@ import math
 from collections import defaultdict
 
 from django.conf import settings
-from django.db import transaction
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -139,165 +140,180 @@ def create_order(
     sorted_product_ids = sorted(requested_qty.keys())
     today = timezone.localdate()
 
-    with transaction.atomic():
+    try:
+        with transaction.atomic():
+            if clean_idem:
+                existing = (
+                    Order.objects.select_for_update(of=("self",))
+                    .filter(idempotency_key=clean_idem)
+                    .select_related("pickup_slot")
+                    .prefetch_related("items__product")
+                    .first()
+                )
+                if existing:
+                    return existing, False
+
+            slot = PickupSlot.objects.select_for_update().filter(pk=pickup_slot_id, is_active=True).first()
+            if not slot:
+                raise LocalizedNotFound(
+                    tr("Tanlangan olib ketish vaqti topilmadi.", "Выбранный слот самовывоза не найден.")
+                )
+            if get_pickup_slot_current_orders(slot) >= slot.max_orders:
+                raise ConflictError(
+                    tr(
+                        "Bu vaqt oralig'ida joy qolmagan. Boshqa vaqtni tanlang.",
+                        "На это время слоты заполнены. Выберите другое время.",
+                    )
+                )
+
+            # Deterministic locking order prevents deadlocks under concurrent checkouts.
+            products = {
+                p.id: p
+                for p in Product.objects.select_for_update()
+                .filter(id__in=sorted_product_ids, is_active=True)
+                .order_by("id")
+            }
+            missing = [pid for pid in sorted_product_ids if pid not in products]
+            if missing:
+                raise LocalizedNotFound(
+                    tr("Ba'zi mahsulotlar topilmadi yoki sotuvda emas.", "Некоторые товары не найдены или недоступны.")
+                )
+
+            locked_batches = list(
+                StockBatch.objects.select_for_update()
+                .filter(product_id__in=sorted_product_ids, expiry_date__gte=today, quantity__gt=0)
+                .order_by("product_id", "expiry_date", "id")
+            )
+            batches_by_product: dict[int, list[StockBatch]] = defaultdict(list)
+            for batch in locked_batches:
+                batches_by_product[batch.product_id].append(batch)
+
+            allocations_plan: dict[int, list[tuple[StockBatch, int]]] = {}
+            subtotal = 0
+            for pid in sorted_product_ids:
+                product = products[pid]
+                needed = requested_qty[pid]
+                product_batches = batches_by_product.get(pid, [])
+                available = sum(b.quantity for b in product_batches)
+                if available < needed:
+                    raise ConflictError(
+                        tr(
+                            f"«{product.name_uz}» uchun zaxira yetarli emas (mavjud: {available}, so'ralgan: {needed}).",
+                            f"Недостаточно остатка для «{product.name_ru}» (доступно: {available}, запрошено: {needed}).",
+                        )
+                    )
+
+                plan: list[tuple[StockBatch, int]] = []
+                remaining = needed
+                for batch in product_batches:
+                    if remaining <= 0:
+                        break
+                    take = min(batch.quantity, remaining)
+                    if take > 0:
+                        batch.quantity -= take
+                        batch.save(update_fields=["quantity"])
+                        plan.append((batch, take))
+                        remaining -= take
+                allocations_plan[pid] = plan
+                subtotal += product.price * needed
+
+            promo_applied = ""
+            promo_discount = 0
+            if promo_code and promo_code.strip():
+                promo_result = evaluate_promo_code(promo_code, subtotal)
+                if not promo_result["valid"]:
+                    raise LocalizedBadRequest(promo_result["message"])
+                promo_applied = promo_result["code"]
+                promo_discount = int(promo_result["discount_amount"])
+
+            payable_before_cashback = max(subtotal - promo_discount, 0)
+            cashback_to_spend = 0
+            authed_user = user if (user is not None and getattr(user, "is_authenticated", False)) else None
+            if use_cashback and authed_user is not None and payable_before_cashback > 0:
+                # Lock the user row before reading the cashback balance to prevent double-spend races.
+                authed_user = get_user_model().objects.select_for_update().get(pk=authed_user.pk)
+                balance = get_cashback_balance(authed_user)
+                cashback_to_spend = min(max(balance, 0), payable_before_cashback)
+
+            final_total = max(payable_before_cashback - cashback_to_spend, 0)
+            order_code = next_order_code()
+
+            payment_status = Order.PaymentStatus.PENDING
+            if final_total == 0:
+                payment_status = Order.PaymentStatus.PAID
+
+            order = Order.objects.create(
+                code=order_code,
+                user=authed_user,
+                customer_name=customer_name.strip(),
+                customer_phone=normalize_phone(customer_phone),
+                pickup_slot=slot,
+                status=Order.Status.RECEIVED,
+                payment_method=payment_method,
+                payment_status=payment_status,
+                note=(note or "").strip(),
+                promo_code=promo_applied,
+                subtotal=subtotal,
+                promo_discount=promo_discount,
+                cashback_used=cashback_to_spend,
+                cashback_earned=0,
+                total=final_total,
+                idempotency_key=clean_idem,
+                telegram_chat_id=authed_user.telegram_id if (authed_user and authed_user.telegram_id) else None,
+                telegram_subscribed=bool(authed_user and authed_user.telegram_id),
+            )
+
+            for pid in sorted_product_ids:
+                product = products[pid]
+                qty = requested_qty[pid]
+                order_item = OrderItem.objects.create(
+                    order=order,
+                    product=product,
+                    product_name_uz=product.name_uz,
+                    product_name_ru=product.name_ru,
+                    unit=product.unit,
+                    image_url=product.image_url,
+                    unit_price=product.price,
+                    quantity=qty,
+                    line_total=product.price * qty,
+                )
+                for batch, take in allocations_plan[pid]:
+                    OrderItemBatch.objects.create(
+                        order_item=order_item,
+                        batch=batch,
+                        qty_reserved=take,
+                        released=False,
+                    )
+
+            if cashback_to_spend > 0 and authed_user is not None:
+                record_cashback_transaction(
+                    user=authed_user,
+                    tx_type=CashbackTransaction.TxType.SPEND,
+                    amount=-cashback_to_spend,
+                    order=order,
+                    note=f"Buyurtma {order.code} uchun ishlatildi",
+                )
+
+            payload = build_order_notification_payload(order)
+            _schedule_notification("order_created", payload)
+    except IntegrityError:
         if clean_idem:
             existing = (
-                Order.objects.select_for_update()
-                .filter(idempotency_key=clean_idem)
+                Order.objects.filter(idempotency_key=clean_idem)
                 .select_related("pickup_slot")
                 .prefetch_related("items__product")
                 .first()
             )
             if existing:
                 return existing, False
-
-        slot = PickupSlot.objects.select_for_update().filter(pk=pickup_slot_id, is_active=True).first()
-        if not slot:
-            raise LocalizedNotFound(
-                tr("Tanlangan olib ketish vaqti topilmadi.", "Выбранный слот самовывоза не найден.")
-            )
-        if get_pickup_slot_current_orders(slot) >= slot.max_orders:
-            raise ConflictError(
-                tr(
-                    "Bu vaqt oralig'ida joy qolmagan. Boshqa vaqtni tanlang.",
-                    "На это время слоты заполнены. Выберите другое время.",
-                )
-            )
-
-        # Deterministic locking order prevents deadlocks under concurrent checkouts.
-        products = {
-            p.id: p
-            for p in Product.objects.select_for_update()
-            .filter(id__in=sorted_product_ids, is_active=True)
-            .order_by("id")
-        }
-        missing = [pid for pid in sorted_product_ids if pid not in products]
-        if missing:
-            raise LocalizedNotFound(
-                tr("Ba'zi mahsulotlar topilmadi yoki sotuvda emas.", "Некоторые товары не найдены или недоступны.")
-            )
-
-        locked_batches = list(
-            StockBatch.objects.select_for_update()
-            .filter(product_id__in=sorted_product_ids, expiry_date__gte=today, quantity__gt=0)
-            .order_by("product_id", "expiry_date", "id")
-        )
-        batches_by_product: dict[int, list[StockBatch]] = defaultdict(list)
-        for batch in locked_batches:
-            batches_by_product[batch.product_id].append(batch)
-
-        allocations_plan: dict[int, list[tuple[StockBatch, int]]] = {}
-        subtotal = 0
-        for pid in sorted_product_ids:
-            product = products[pid]
-            needed = requested_qty[pid]
-            product_batches = batches_by_product.get(pid, [])
-            available = sum(b.quantity for b in product_batches)
-            if available < needed:
-                raise ConflictError(
-                    tr(
-                        f"«{product.name_uz}» uchun zaxira yetarli emas (mavjud: {available}, so'ralgan: {needed}).",
-                        f"Недостаточно остатка для «{product.name_ru}» (доступно: {available}, запрошено: {needed}).",
-                    )
-                )
-
-            plan: list[tuple[StockBatch, int]] = []
-            remaining = needed
-            for batch in product_batches:
-                if remaining <= 0:
-                    break
-                take = min(batch.quantity, remaining)
-                if take > 0:
-                    batch.quantity -= take
-                    batch.save(update_fields=["quantity"])
-                    plan.append((batch, take))
-                    remaining -= take
-            allocations_plan[pid] = plan
-            subtotal += product.price * needed
-
-        promo_applied = ""
-        promo_discount = 0
-        if promo_code and promo_code.strip():
-            promo_result = evaluate_promo_code(promo_code, subtotal)
-            if not promo_result["valid"]:
-                raise LocalizedBadRequest(promo_result["message"])
-            promo_applied = promo_result["code"]
-            promo_discount = int(promo_result["discount_amount"])
-
-        payable_before_cashback = max(subtotal - promo_discount, 0)
-        cashback_to_spend = 0
-        authed_user = user if (user is not None and getattr(user, "is_authenticated", False)) else None
-        if use_cashback and authed_user is not None and payable_before_cashback > 0:
-            balance = get_cashback_balance(authed_user)
-            cashback_to_spend = min(max(balance, 0), payable_before_cashback)
-
-        final_total = max(payable_before_cashback - cashback_to_spend, 0)
-        order_code = next_order_code()
-
-        payment_status = Order.PaymentStatus.PENDING
-        if final_total == 0:
-            payment_status = Order.PaymentStatus.PAID
-
-        order = Order.objects.create(
-            code=order_code,
-            user=authed_user,
-            customer_name=customer_name.strip(),
-            customer_phone=normalize_phone(customer_phone),
-            pickup_slot=slot,
-            status=Order.Status.RECEIVED,
-            payment_method=payment_method,
-            payment_status=payment_status,
-            note=(note or "").strip(),
-            promo_code=promo_applied,
-            subtotal=subtotal,
-            promo_discount=promo_discount,
-            cashback_used=cashback_to_spend,
-            cashback_earned=0,
-            total=final_total,
-            idempotency_key=clean_idem,
-            telegram_chat_id=authed_user.telegram_id if (authed_user and authed_user.telegram_id) else None,
-            telegram_subscribed=bool(authed_user and authed_user.telegram_id),
-        )
-
-        for pid in sorted_product_ids:
-            product = products[pid]
-            qty = requested_qty[pid]
-            order_item = OrderItem.objects.create(
-                order=order,
-                product=product,
-                product_name_uz=product.name_uz,
-                product_name_ru=product.name_ru,
-                unit=product.unit,
-                image_url=product.image_url,
-                unit_price=product.price,
-                quantity=qty,
-                line_total=product.price * qty,
-            )
-            for batch, take in allocations_plan[pid]:
-                OrderItemBatch.objects.create(
-                    order_item=order_item,
-                    batch=batch,
-                    qty_reserved=take,
-                    released=False,
-                )
-
-        if cashback_to_spend > 0 and authed_user is not None:
-            record_cashback_transaction(
-                user=authed_user,
-                tx_type=CashbackTransaction.TxType.SPEND,
-                amount=-cashback_to_spend,
-                order=order,
-                note=f"Buyurtma {order.code} uchun ishlatildi",
-            )
-
-        payload = build_order_notification_payload(order)
-        _schedule_notification("order_created", payload)
+        raise
 
     order = (
         Order.objects.select_related("pickup_slot")
         .prefetch_related("items__product")
         .get(pk=order.pk)
     )
+    # Defensive ledger idempotency on refund/earn happens inside transition_order_status below.
     return order, True
 
 
@@ -314,7 +330,7 @@ def transition_order_status(
 
     with transaction.atomic():
         order = (
-            Order.objects.select_for_update()
+            Order.objects.select_for_update(of=("self",))
             .select_related("pickup_slot", "user")
             .filter(code=normalized_code)
             .first()
@@ -377,13 +393,17 @@ def transition_order_status(
                 update_fields.append("stock_released")
 
             if order.cashback_used > 0 and order.user_id:
-                record_cashback_transaction(
-                    user=order.user,
-                    tx_type=CashbackTransaction.TxType.REFUND,
-                    amount=order.cashback_used,
-                    order=order,
-                    note=f"Buyurtma {order.code} bekor qilingani uchun qaytarildi",
-                )
+                already_refunded = CashbackTransaction.objects.filter(
+                    order=order, tx_type=CashbackTransaction.TxType.REFUND
+                ).exists()
+                if not already_refunded:
+                    record_cashback_transaction(
+                        user=order.user,
+                        tx_type=CashbackTransaction.TxType.REFUND,
+                        amount=order.cashback_used,
+                        order=order,
+                        note=f"Buyurtma {order.code} bekor qilingani uchun qaytarildi",
+                    )
 
             if order.payment_status == Order.PaymentStatus.PAID:
                 order.payment_status = Order.PaymentStatus.REFUNDED
@@ -393,18 +413,22 @@ def transition_order_status(
             order.payment_status = Order.PaymentStatus.PAID
             update_fields.append("payment_status")
             if order.user_id and order.cashback_earned == 0 and order.total > 0:
-                rate = float(getattr(settings, "CASHBACK_EARN_RATE", 0.03))
-                earned = int(math.floor(order.total * rate))
-                if earned > 0:
-                    record_cashback_transaction(
-                        user=order.user,
-                        tx_type=CashbackTransaction.TxType.EARN,
-                        amount=earned,
-                        order=order,
-                        note=f"Buyurtma {order.code} uchun 3% keshbek",
-                    )
-                    order.cashback_earned = earned
-                    update_fields.append("cashback_earned")
+                already_earned = CashbackTransaction.objects.filter(
+                    order=order, tx_type=CashbackTransaction.TxType.EARN
+                ).exists()
+                if not already_earned:
+                    rate = float(getattr(settings, "CASHBACK_EARN_RATE", 0.03))
+                    earned = int(math.floor(order.total * rate))
+                    if earned > 0:
+                        record_cashback_transaction(
+                            user=order.user,
+                            tx_type=CashbackTransaction.TxType.EARN,
+                            amount=earned,
+                            order=order,
+                            note=f"Buyurtma {order.code} uchun 3% keshbek",
+                        )
+                        order.cashback_earned = earned
+                        update_fields.append("cashback_earned")
 
         order.save(update_fields=update_fields)
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,7 +12,7 @@ import {
   Sparkles,
   User as UserIcon,
 } from 'lucide-react';
-import type { Order, Product } from '../types';
+import type { CashbackTransaction, Order, Product } from '../types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { useI18n } from '../i18n';
@@ -22,7 +22,7 @@ import { formatDateTimeUz, formatSom } from '../lib/format';
 import { Badge, Button, QrCard, Skeleton } from '../components/ui';
 import { LanguageSwitcher, ProductCard } from '../components/domain';
 
-type ProfileTab = 'active' | 'history' | 'favorites' | 'settings';
+type ProfileTab = 'active' | 'history' | 'cashback' | 'favorites' | 'settings';
 
 export const ProfilePage: React.FC = () => {
   const { user, isAuthenticated, isLoading: authLoading, openAuthModal, logout, refreshMe } = useAuth();
@@ -35,13 +35,19 @@ export const ProfilePage: React.FC = () => {
   const [tab, setTab] = useState<ProfileTab>('active');
   const [nameInput, setNameInput] = useState(user?.full_name || '');
 
+  useEffect(() => {
+    if (user?.full_name !== undefined) {
+      setNameInput(user.full_name);
+    }
+  }, [user?.full_name]);
+
   const { data: orders = [], isLoading: ordersLoading } = useQuery({
     queryKey: ['my-orders'],
     queryFn: () => api.getMyOrders(),
     enabled: isAuthenticated,
   });
 
-  const { data: cashback } = useQuery({
+  const { data: cashback, isLoading: cashbackLoading } = useQuery({
     queryKey: ['my-cashback'],
     queryFn: () => api.getCashback(),
     enabled: isAuthenticated,
@@ -58,7 +64,10 @@ export const ProfilePage: React.FC = () => {
     onSuccess: (res) => {
       if (res.items && res.items.length > 0) {
         loadReorderItems(res.items);
-        showToast(t.cart.reordered, 'success');
+        showToast(
+          res.warnings.length > 0 ? t.cart.reorderPartial : t.cart.reordered,
+          res.warnings.length > 0 ? 'warning' : 'success',
+        );
       } else {
         showToast(t.common.empty, 'warning');
       }
@@ -108,10 +117,11 @@ export const ProfilePage: React.FC = () => {
     );
   }
 
-  const activeOrders = orders.filter((o) => ['pending', 'preparing', 'ready'].includes(o.status));
+  const activeOrders = orders.filter((o) => ['received', 'preparing', 'ready'].includes(o.status));
   const historyOrders = orders.filter((o) => ['completed', 'cancelled'].includes(o.status));
-  const balance = cashback?.balance ?? user.cashback_balance ?? 0;
-  const loyaltyCode = cashback?.loyalty_code || user.loyalty_code || `YM-VIP-${user.id}`;
+  const balance = user.cashback_balance ?? cashback?.balance ?? 0;
+  const loyaltyCode = user.loyalty_code || cashback?.loyalty_code || `YM-VIP-${user.id}`;
+  const transactions = cashback?.transactions || [];
 
   const statusBadgeVariant = (status: Order['status']) => {
     if (status === 'ready' || status === 'completed') return 'success';
@@ -121,11 +131,18 @@ export const ProfilePage: React.FC = () => {
   };
 
   const statusLabel = (status: Order['status']) => {
-    if (status === 'pending') return t.orders.stepPending;
+    if (status === 'received') return t.orders.stepPending;
     if (status === 'preparing') return t.orders.stepPreparing;
     if (status === 'ready') return t.orders.stepReady;
     if (status === 'completed') return t.orders.stepCompleted;
     return t.orders.cancelledTitle;
+  };
+
+  const txLabel = (type: CashbackTransaction['type']) => {
+    if (type === 'earn') return t.profile.txEarn;
+    if (type === 'spend') return t.profile.txSpend;
+    if (type === 'refund') return t.profile.txRefund;
+    return t.profile.txAdjust;
   };
 
   return (
@@ -183,10 +200,7 @@ export const ProfilePage: React.FC = () => {
             title={t.profile.loyaltyTitle}
             subtitle={`${t.profile.cashbackBalance}: ${formatSom(balance, locale)}`}
             badge={
-              <Badge
-                variant="discount"
-                icon={<Sparkles className="h-3 w-3" />}
-              >
+              <Badge variant="discount" icon={<Sparkles className="h-3 w-3" />}>
                 {cashback?.tier || t.profile.loyaltyTier}
               </Badge>
             }
@@ -200,6 +214,7 @@ export const ProfilePage: React.FC = () => {
         {[
           { id: 'active' as const, label: t.profile.tabActive, icon: <Clock className="h-4 w-4" /> },
           { id: 'history' as const, label: t.profile.tabHistory, icon: <History className="h-4 w-4" /> },
+          { id: 'cashback' as const, label: t.profile.tabCashback, icon: <Sparkles className="h-4 w-4" /> },
           { id: 'favorites' as const, label: t.profile.tabFavorites, icon: <Heart className="h-4 w-4" /> },
           { id: 'settings' as const, label: t.profile.tabSettings, icon: <Settings className="h-4 w-4" /> },
         ].map((item) => (
@@ -220,14 +235,21 @@ export const ProfilePage: React.FC = () => {
         ))}
       </div>
 
-      {/* Tab Content */}
+      {/* Active & History Orders */}
       {(tab === 'active' || tab === 'history') && (
         <div className="space-y-3">
           {ordersLoading ? (
             <Skeleton className="h-32 w-full rounded-2xl" />
           ) : (tab === 'active' ? activeOrders : historyOrders).length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-brand-body">
-              {tab === 'active' ? t.profile.noActiveOrders : t.profile.noHistoryOrders}
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+              <p className="text-sm text-brand-body">
+                {tab === 'active' ? t.profile.noActiveOrders : t.profile.noHistoryOrders}
+              </p>
+              <Link to="/catalog" className="mt-4 inline-block">
+                <Button variant="primary" size="sm">
+                  {t.cart.goToCatalog}
+                </Button>
+              </Link>
             </div>
           ) : (
             (tab === 'active' ? activeOrders : historyOrders).map((order) => {
@@ -285,6 +307,58 @@ export const ProfilePage: React.FC = () => {
         </div>
       )}
 
+      {/* Cashback Ledger */}
+      {tab === 'cashback' && (
+        <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card">
+          {cashbackLoading ? (
+            <Skeleton className="h-40 w-full rounded-xl" />
+          ) : transactions.length === 0 ? (
+            <p className="py-10 text-center text-sm text-brand-body">{t.profile.noCashbackTx}</p>
+          ) : (
+            <div className="divide-y divide-brand-border">
+              {transactions.map((tx) => {
+                const positive = tx.amount >= 0;
+                return (
+                  <div key={tx.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={positive ? 'success' : 'warning'}>{txLabel(tx.type)}</Badge>
+                        {tx.order_code && (
+                          <span className="font-mono text-xs font-bold text-slate-600 tabular-nums">
+                            {tx.order_code.startsWith('#') ? tx.order_code : `#${tx.order_code}`}
+                          </span>
+                        )}
+                      </div>
+                      {tx.description && (
+                        <p className="mt-1 text-xs text-brand-body">{tx.description}</p>
+                      )}
+                      <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                        {formatDateTimeUz(tx.created_at, locale)}
+                      </p>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <p
+                        className={`text-base font-extrabold ${
+                          positive ? 'text-brand-green-hover' : 'text-amber-700'
+                        }`}
+                      >
+                        {positive ? '+' : ''}
+                        {formatSom(tx.amount, locale)}
+                      </p>
+                      {typeof tx.balance_after === 'number' && (
+                        <p className="text-[11px] text-slate-500">
+                          {t.profile.cashbackBalance}: {formatSom(tx.balance_after, locale)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {tab === 'favorites' && (
         <div>
           {favLoading ? (
@@ -310,7 +384,7 @@ export const ProfilePage: React.FC = () => {
 
       {tab === 'settings' && (
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-          <div className="rounded-2xl border border-brand-border bg-white p-6 shadow-card space-y-4">
+          <div className="space-y-4 rounded-2xl border border-brand-border bg-white p-6 shadow-card">
             <h2 className="font-display text-base font-bold text-brand-ink">
               {t.profile.editProfile}
             </h2>
@@ -338,7 +412,7 @@ export const ProfilePage: React.FC = () => {
             </Button>
           </div>
 
-          <div className="rounded-2xl border border-brand-border bg-brand-ink p-6 text-white shadow-card space-y-4">
+          <div className="space-y-4 rounded-2xl border border-brand-border bg-brand-ink p-6 text-white shadow-card">
             <h2 className="font-display text-base font-bold">{t.profile.telegramTitle}</h2>
             <p className="text-sm leading-relaxed text-slate-300">
               {user.telegram_id

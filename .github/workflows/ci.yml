@@ -1,0 +1,93 @@
+name: Yelkadosh Market CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend (Django + PostgreSQL + pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: yelkadosh_test
+          POSTGRES_USER: yelkadosh
+          POSTGRES_PASSWORD: yelkadosh_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U yelkadosh -d yelkadosh_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    env:
+      DJANGO_ENV: dev
+      DJANGO_SECRET_KEY: ci-only-not-for-production-secret-key
+      DATABASE_URL: postgresql://yelkadosh:yelkadosh_test_password@localhost:5432/yelkadosh_test
+      REDIS_URL: redis://localhost:6379/0
+      INTERNAL_SERVICE_KEY: ci-internal-service-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python manage.py check
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --noinput
+      - run: python manage.py seed_yelkadosh
+      - run: python manage.py seed_yelkadosh
+      - run: pytest -v
+
+  frontend:
+    name: Frontend (TypeScript + Vitest + Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+
+  bot:
+    name: Telegram Bot (aiogram 3 + pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: bot/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q app tests
+      - run: pytest -v

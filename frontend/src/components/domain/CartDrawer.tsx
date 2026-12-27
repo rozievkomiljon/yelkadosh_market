@@ -10,6 +10,7 @@ import {
   Tag,
   Trash2,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import type { PaymentMethod } from '../../types';
 import { useCart } from '../../lib/cart';
@@ -51,12 +52,13 @@ export const CartDrawer: React.FC = () => {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('+998 ');
   const [note, setNote] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pay_at_pickup');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pickup');
   const [useCashback, setUseCashback] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ slot?: string; name?: string; phone?: string }>({});
 
-  const { data: slots = [] } = useQuery({
+  const { data: slots = [], isLoading: slotsLoading } = useQuery({
     queryKey: ['pickup-slots'],
     queryFn: () => api.getPickupSlots(),
     enabled: isOpen,
@@ -83,9 +85,10 @@ export const CartDrawer: React.FC = () => {
     [getTotals, useCashback, cashbackBalance],
   );
 
-  const handleApplyPromo = async () => {
-    const code = normalizeCode(promoInput);
+  const handleApplyPromo = async (overrideCode?: string) => {
+    const code = normalizeCode(overrideCode ?? promoInput);
     if (!code) return;
+    setPromoInput(code);
     setPromoLoading(true);
     setPromoError(null);
     try {
@@ -115,20 +118,20 @@ export const CartDrawer: React.FC = () => {
     setFormError(null);
 
     if (items.length === 0) return;
-    if (!selectedSlotId) {
-      setFormError(t.cart.validationSlot);
-      return;
-    }
-    if (!customerName.trim()) {
-      setFormError(t.cart.validationName);
-      return;
-    }
+
+    const nextFieldErrors: { slot?: string; name?: string; phone?: string } = {};
+    if (!selectedSlotId) nextFieldErrors.slot = t.cart.validationSlot;
+    if (!customerName.trim()) nextFieldErrors.name = t.cart.validationName;
     const cleanPhone = customerPhone.replace(/\s+/g, '');
-    if (cleanPhone.length < 9) {
-      setFormError(t.cart.validationPhone);
+    if (cleanPhone.length < 9) nextFieldErrors.phone = t.cart.validationPhone;
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setFormError(nextFieldErrors.slot || nextFieldErrors.name || nextFieldErrors.phone || null);
       return;
     }
 
+    setFieldErrors({});
     setSubmitting(true);
     try {
       const idempotencyKey = generateIdempotencyKey();
@@ -138,7 +141,7 @@ export const CartDrawer: React.FC = () => {
             product_id: item.product.id,
             quantity: item.quantity,
           })),
-          pickup_slot_id: selectedSlotId,
+          pickup_slot_id: selectedSlotId!,
           customer_name: customerName.trim(),
           customer_phone: cleanPhone,
           payment_method: paymentMethod,
@@ -207,6 +210,15 @@ export const CartDrawer: React.FC = () => {
                 <span>{t.cart.total}</span>
                 <span className="tabular-nums">{formatSom(totals.total, locale)}</span>
               </div>
+              {totals.estimatedCashback > 0 && (
+                <div className="flex items-center justify-between rounded-xl bg-brand-green-soft px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-brand-green" />
+                    {t.cart.cashbackEarnPreview} (3%)
+                  </span>
+                  <span className="tabular-nums">+{formatSom(totals.estimatedCashback, locale)}</span>
+                </div>
+              )}
             </div>
             <Button
               type="submit"
@@ -216,7 +228,7 @@ export const CartDrawer: React.FC = () => {
               fullWidth
               isLoading={submitting}
             >
-              {submitting ? t.cart.submitting : t.cart.submit}
+              {submitting ? t.cart.submitting : `${t.cart.submit} · ${formatSom(totals.total, locale)}`}
             </Button>
           </div>
         ) : undefined
@@ -240,7 +252,7 @@ export const CartDrawer: React.FC = () => {
           </Button>
         </div>
       ) : (
-        <form id="ym-checkout-form" onSubmit={handleSubmit} className="space-y-6">
+        <form id="ym-checkout-form" onSubmit={handleSubmit} className="space-y-6" noValidate>
           {/* Cart Items */}
           <div className="space-y-3">
             {items.map(({ product, quantity }) => {
@@ -259,14 +271,20 @@ export const CartDrawer: React.FC = () => {
                   />
                   <div className="flex min-w-0 flex-1 flex-col justify-between">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="line-clamp-2 text-sm font-semibold leading-snug text-brand-ink">
-                        {name}
-                      </p>
+                      <div className="min-w-0">
+                        <p className="line-clamp-2 text-sm font-semibold leading-snug text-brand-ink">
+                          {name}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                          {formatSom(price, locale)}
+                          {product.unit_label ? ` / ${product.unit_label}` : ''}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => removeItem(product.id)}
                         aria-label={t.common.remove}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-brand-danger"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-brand-danger"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -278,6 +296,8 @@ export const CartDrawer: React.FC = () => {
                       <QtyStepper
                         value={quantity}
                         max={product.stock}
+                        decrementLabel={t.orders.qtyDec}
+                        incrementLabel={t.orders.qtyInc}
                         onChange={(next) => setQuantity(product.id, next)}
                       />
                     </div>
@@ -297,7 +317,10 @@ export const CartDrawer: React.FC = () => {
               <input
                 type="text"
                 value={promoInput}
-                onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setPromoInput(e.target.value.toUpperCase());
+                  if (promoError) setPromoError(null);
+                }}
                 placeholder={t.cart.promoPlaceholder}
                 className="min-h-[44px] flex-1 rounded-xl border border-brand-border bg-white px-3 text-sm font-semibold uppercase tracking-wide text-brand-ink placeholder:font-normal placeholder:normal-case focus:border-brand-green focus:outline-none"
               />
@@ -310,6 +333,16 @@ export const CartDrawer: React.FC = () => {
                 {t.common.apply}
               </Button>
             </div>
+            {!promo && !promoLoading && (
+              <button
+                type="button"
+                onClick={() => void handleApplyPromo('YELKA10')}
+                className="mt-2.5 inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-dashed border-amber-400 bg-brand-amber-soft px-3 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100"
+              >
+                <Tag className="h-3 w-3" />
+                <span>{t.cart.promoHintApply}</span>
+              </button>
+            )}
             {promo && (
               <div className="mt-2 flex items-center justify-between gap-2 text-xs font-medium text-emerald-700">
                 <span className="inline-flex items-center gap-1">
@@ -334,29 +367,56 @@ export const CartDrawer: React.FC = () => {
           {/* Pickup slots */}
           <section>
             <h3 className="mb-2 text-sm font-bold text-brand-ink">{t.cart.pickupSlotTitle}</h3>
-            <div className="grid grid-cols-2 gap-2">
-              {slots.map((slot) => {
-                const active = selectedSlotId === slot.id;
-                const unavailable = slot.is_available === false;
-                return (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    disabled={unavailable}
-                    onClick={() => setSelectedSlotId(slot.id)}
-                    className={[
-                      'min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-all',
-                      active
-                        ? 'border-brand-green bg-brand-green-soft text-brand-green-hover ring-1 ring-brand-green'
-                        : 'border-brand-border bg-white text-brand-ink hover:border-slate-300',
-                      unavailable ? 'cursor-not-allowed opacity-45' : '',
-                    ].join(' ')}
-                  >
-                    <span className="block leading-tight">{pick(slot.label_uz, slot.label_ru)}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {slotsLoading ? (
+              <div className="grid grid-cols-2 gap-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-14 animate-pulse rounded-xl bg-slate-100" />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {slots.map((slot) => {
+                  const active = selectedSlotId === slot.id;
+                  const unavailable = slot.is_available === false;
+                  const hasCapacity = typeof slot.max_orders === 'number' && typeof slot.current_orders === 'number';
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      disabled={unavailable}
+                      onClick={() => {
+                        setSelectedSlotId(slot.id);
+                        setFieldErrors((prev) => ({ ...prev, slot: undefined }));
+                      }}
+                      className={[
+                        'min-h-[52px] rounded-xl border px-3 py-2 text-left transition-all',
+                        active
+                          ? 'border-brand-green bg-brand-green-soft text-brand-green-hover ring-1 ring-brand-green'
+                          : 'border-brand-border bg-white text-brand-ink hover:border-slate-300',
+                        unavailable ? 'cursor-not-allowed opacity-45' : '',
+                      ].join(' ')}
+                    >
+                      <span className="flex items-center justify-between gap-1 text-xs font-bold leading-tight">
+                        <span>{pick(slot.label_uz, slot.label_ru)}</span>
+                        {slot.is_express && (
+                          <Zap className="h-3.5 w-3.5 shrink-0 fill-brand-amber text-brand-amber" />
+                        )}
+                      </span>
+                      {hasCapacity && (
+                        <span className="mt-1 block text-[11px] font-medium text-slate-500 tabular-nums">
+                          {unavailable
+                            ? t.cart.slotFull
+                            : `${slot.current_orders}/${slot.max_orders} ${t.cart.slotCapacity}`}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {fieldErrors.slot && (
+              <p className="mt-1.5 text-xs font-medium text-brand-danger">{fieldErrors.slot}</p>
+            )}
           </section>
 
           {/* Customer Info */}
@@ -371,10 +431,20 @@ export const CartDrawer: React.FC = () => {
                 type="text"
                 required
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                onChange={(e) => {
+                  setCustomerName(e.target.value);
+                  if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: undefined }));
+                }}
                 placeholder={t.cart.namePlaceholder}
-                className="min-h-[44px] w-full rounded-xl border border-brand-border bg-white px-3.5 text-sm text-brand-ink focus:border-brand-green focus:outline-none"
+                className={`min-h-[44px] w-full rounded-xl border bg-white px-3.5 text-sm text-brand-ink focus:outline-none ${
+                  fieldErrors.name
+                    ? 'border-brand-danger focus:border-brand-danger'
+                    : 'border-brand-border focus:border-brand-green'
+                }`}
               />
+              {fieldErrors.name && (
+                <p className="mt-1 text-xs font-medium text-brand-danger">{fieldErrors.name}</p>
+              )}
             </div>
             <div>
               <label htmlFor="checkout-phone" className="mb-1 block text-xs font-semibold text-brand-body">
@@ -385,10 +455,20 @@ export const CartDrawer: React.FC = () => {
                 type="tel"
                 required
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
+                onChange={(e) => {
+                  setCustomerPhone(e.target.value);
+                  if (fieldErrors.phone) setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                }}
                 placeholder={t.cart.phonePlaceholder}
-                className="min-h-[44px] w-full rounded-xl border border-brand-border bg-white px-3.5 text-sm text-brand-ink tabular-nums focus:border-brand-green focus:outline-none"
+                className={`min-h-[44px] w-full rounded-xl border bg-white px-3.5 text-sm text-brand-ink tabular-nums focus:outline-none ${
+                  fieldErrors.phone
+                    ? 'border-brand-danger focus:border-brand-danger'
+                    : 'border-brand-border focus:border-brand-green'
+                }`}
               />
+              {fieldErrors.phone && (
+                <p className="mt-1 text-xs font-medium text-brand-danger">{fieldErrors.phone}</p>
+              )}
             </div>
             <div>
               <label htmlFor="checkout-note" className="mb-1 block text-xs font-semibold text-brand-body">
@@ -411,10 +491,10 @@ export const CartDrawer: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setPaymentMethod('pay_at_pickup')}
+                onClick={() => setPaymentMethod('pickup')}
                 className={[
                   'min-h-[56px] rounded-xl border p-3 text-left transition-all',
-                  paymentMethod === 'pay_at_pickup'
+                  paymentMethod === 'pickup'
                     ? 'border-brand-green bg-brand-green-soft ring-1 ring-brand-green'
                     : 'border-brand-border bg-white hover:border-slate-300',
                 ].join(' ')}

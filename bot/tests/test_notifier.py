@@ -197,3 +197,65 @@ async def test_notify_accepts_valid_key_and_dispatches_all_events(settings, mock
             json={"event": "unknown_event", "payload": {}},
         )
         assert r6.status == 400
+
+
+@pytest.mark.asyncio
+async def test_django_payload_parity_and_retry_after(settings, mock_bot) -> None:
+    from unittest.mock import patch
+
+    from aiogram.exceptions import TelegramRetryAfter
+    from aiogram.methods import SendMessage
+
+    from app.notifier import dispatch_event, format_morning_digest, format_nightly_digest
+
+    # Django-shaped morning digest payload (count + items with name_uz/name_ru/expiry_date)
+    morning_uz = format_morning_digest(
+        {
+            "date": "2026-12-27",
+            "count": 2,
+            "items": [{"name_uz": "Sut 1L", "name_ru": "Молоко 1л", "expiry_date": "2026-12-28"}],
+        },
+        lang="uz",
+    )
+    assert "<b>2</b>" in morning_uz
+    assert "Sut 1L" in morning_uz
+
+    morning_ru = format_morning_digest(
+        {
+            "date": "2026-12-27",
+            "count": 2,
+            "items": [{"name_uz": "Sut 1L", "name_ru": "Молоко 1л", "expiry_date": "2026-12-28"}],
+        },
+        lang="ru",
+    )
+    assert "Молоко 1л" in morning_ru
+
+    # Django-shaped nightly digest payload (top_products with name_uz/name_ru/qty_sold)
+    nightly_ru = format_nightly_digest(
+        {
+            "date": "2026-12-27",
+            "revenue": 120000,
+            "top_products": [{"name_uz": "Non", "name_ru": "Хлеб", "qty_sold": 14}],
+        },
+        lang="ru",
+    )
+    assert "Хлеб (14x)" in nightly_ru
+
+    # order_status_changed accepts Django's `telegram_chat_id` and retries on TelegramRetryAfter
+    mock_bot.send_message.reset_mock()
+    retry_exc = TelegramRetryAfter(
+        method=SendMessage(chat_id=555002, text="test"),
+        message="Flood control",
+        retry_after=0,
+    )
+    mock_bot.send_message.side_effect = [retry_exc, True]
+    with patch("app.notifier.asyncio.sleep", return_value=None):
+        result = await dispatch_event(
+            mock_bot,
+            settings,
+            "order_status_changed",
+            {"telegram_chat_id": 555002, "order_code": "#YM-200", "status": "ready"},
+        )
+    assert result["sent"] == 1
+    assert result["failed"] == 0
+    assert mock_bot.send_message.await_count == 2

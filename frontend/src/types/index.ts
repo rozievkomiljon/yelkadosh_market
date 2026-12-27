@@ -2,9 +2,9 @@ export type Locale = 'uz' | 'ru';
 
 export type UserRole = 'customer' | 'staff' | 'owner';
 
-export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+export type OrderStatus = 'received' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 
-export type PaymentMethod = 'pay_at_pickup' | 'online';
+export type PaymentMethod = 'pickup' | 'online';
 
 export type SortOption = 'popular' | 'price_asc' | 'price_desc' | 'discount';
 
@@ -19,6 +19,7 @@ export interface User {
   loyalty_tier?: string;
   cashback_balance: number;
   preferred_language?: Locale;
+  is_verified?: boolean;
   created_at?: string;
 }
 
@@ -69,10 +70,12 @@ export interface Product {
   final_price?: number;
   unit_label?: string;
   stock: number;
+  stock_status?: 'in_stock' | 'low_stock' | 'out_of_stock';
   image?: string | null;
   gallery?: string[];
   is_flash_sale?: boolean;
   is_on_sale?: boolean;
+  is_popular?: boolean;
   is_favorite?: boolean;
   nearest_expiry_date?: string | null;
   nutrition?: ProductNutrition | null;
@@ -95,13 +98,14 @@ export interface ProductQueryParams {
 
 export interface PickupSlot {
   id: number;
+  code?: string;
   label_uz: string;
   label_ru: string;
   start_time?: string | null;
   end_time?: string | null;
   is_express?: boolean;
-  capacity?: number;
-  reserved_count?: number;
+  max_orders?: number;
+  current_orders?: number;
   is_available?: boolean;
 }
 
@@ -171,14 +175,21 @@ export interface Order {
   cancel_reason?: string | null;
   qr_payload?: string;
   telegram_deeplink?: string;
+  telegram_subscribed?: boolean;
   created_at: string;
   updated_at?: string;
+}
+
+export interface ReorderResult {
+  items: Array<{ product: Product; quantity: number }>;
+  warnings: string[];
 }
 
 export interface CashbackTransaction {
   id: number;
   amount: number;
-  type: 'earn' | 'spend' | 'adjust';
+  balance_after?: number;
+  type: 'earn' | 'spend' | 'refund' | 'adjustment';
   description?: string;
   order_code?: string | null;
   created_at: string;
@@ -225,11 +236,14 @@ export interface AdminDashboard {
 
 export interface AlertItem {
   id: number;
+  batch_id?: number;
   slug?: string;
   name_uz: string;
   name_ru?: string;
+  unit_label?: string;
   stock: number;
   price: number;
+  old_price?: number | null;
   discount_percent?: number;
   nearest_expiry_date?: string | null;
   days_to_expiry?: number | null;
@@ -248,8 +262,9 @@ export interface AuditLogEntry {
   action: string;
   target_type?: string;
   target_id?: string | number;
+  old_value?: Record<string, unknown> | null;
+  new_value?: Record<string, unknown> | null;
   reason?: string;
-  metadata?: Record<string, unknown>;
   created_at: string;
 }
 

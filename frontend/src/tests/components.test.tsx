@@ -55,6 +55,12 @@ describe('StatusStepper', () => {
     expect(currentItem).toHaveAttribute('aria-current', 'step');
   });
 
+  it('renders received as first active step', () => {
+    renderWithI18n(<StatusStepper status="received" />);
+    const firstItem = screen.getByText('Qabul qilindi').closest('li');
+    expect(firstItem).toHaveAttribute('aria-current', 'step');
+  });
+
   it('renders cancelled alert with reason', () => {
     renderWithI18n(<StatusStepper status="cancelled" cancelReason="Tovar tugadi" />);
     expect(screen.getByRole('alert')).toBeInTheDocument();
