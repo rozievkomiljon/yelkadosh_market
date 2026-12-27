@@ -1,0 +1,272 @@
+export type Locale = 'uz' | 'ru';
+
+export type UserRole = 'customer' | 'staff' | 'owner';
+
+export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+
+export type PaymentMethod = 'pay_at_pickup' | 'online';
+
+export type SortOption = 'popular' | 'price_asc' | 'price_desc' | 'discount';
+
+export interface User {
+  id: number;
+  phone: string;
+  full_name: string;
+  role: UserRole;
+  telegram_id?: number | null;
+  telegram_username?: string | null;
+  loyalty_code?: string;
+  loyalty_tier?: string;
+  cashback_balance: number;
+  preferred_language?: Locale;
+  created_at?: string;
+}
+
+export interface AuthTokens {
+  access: string;
+  refresh: string;
+}
+
+export interface AuthResponse {
+  user: User;
+  tokens?: AuthTokens;
+  access?: string;
+  refresh?: string;
+}
+
+export interface Category {
+  id: number;
+  slug: string;
+  name_uz: string;
+  name_ru: string;
+  icon?: string | null;
+  image?: string | null;
+  products_count?: number;
+  sort_order?: number;
+}
+
+export interface ProductNutrition {
+  calories?: number | string | null;
+  protein?: number | string | null;
+  fat?: number | string | null;
+  carbs?: number | string | null;
+}
+
+export interface Product {
+  id: number;
+  slug: string;
+  name_uz: string;
+  name_ru: string;
+  description_uz?: string;
+  description_ru?: string;
+  category?: Category | number | null;
+  category_slug?: string;
+  category_name_uz?: string;
+  category_name_ru?: string;
+  price: number;
+  original_price?: number | null;
+  discount_percent?: number;
+  final_price?: number;
+  unit_label?: string;
+  stock: number;
+  image?: string | null;
+  gallery?: string[];
+  is_flash_sale?: boolean;
+  is_on_sale?: boolean;
+  is_favorite?: boolean;
+  nearest_expiry_date?: string | null;
+  nutrition?: ProductNutrition | null;
+  calories?: number | string | null;
+  protein?: number | string | null;
+  fat?: number | string | null;
+  carbs?: number | string | null;
+  sku?: string | null;
+  barcode?: string | null;
+}
+
+export interface ProductQueryParams {
+  search?: string;
+  category?: string;
+  in_stock?: boolean;
+  on_sale?: boolean;
+  is_flash_sale?: boolean;
+  sort?: SortOption;
+}
+
+export interface PickupSlot {
+  id: number;
+  label_uz: string;
+  label_ru: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  is_express?: boolean;
+  capacity?: number;
+  reserved_count?: number;
+  is_available?: boolean;
+}
+
+export interface PromoValidationRequest {
+  code: string;
+  subtotal: number;
+}
+
+export interface PromoValidationResponse {
+  valid: boolean;
+  code: string;
+  discount_amount: number;
+  discount_percent?: number;
+  min_order_amount?: number;
+  message?: string;
+}
+
+export interface OrderItemInput {
+  product_id: number;
+  quantity: number;
+}
+
+export interface CreateOrderPayload {
+  items: OrderItemInput[];
+  pickup_slot_id: number;
+  customer_name: string;
+  customer_phone: string;
+  payment_method: PaymentMethod;
+  promo_code?: string;
+  use_cashback?: boolean;
+  note?: string;
+}
+
+export interface OrderItem {
+  id?: number;
+  product_id: number;
+  product_slug?: string;
+  product_name_uz: string;
+  product_name_ru?: string;
+  unit_price: number;
+  quantity: number;
+  line_total: number;
+  image?: string | null;
+  unit_label?: string;
+}
+
+export interface Order {
+  id?: number;
+  code: string;
+  tracking_token?: string;
+  status: OrderStatus;
+  payment_method: PaymentMethod;
+  payment_status?: string;
+  customer_name: string;
+  customer_phone: string;
+  pickup_slot?: PickupSlot | null;
+  pickup_slot_label_uz?: string;
+  pickup_slot_label_ru?: string;
+  items: OrderItem[];
+  subtotal: number;
+  promo_code?: string | null;
+  discount_amount: number;
+  cashback_used: number;
+  cashback_earned?: number;
+  total: number;
+  note?: string;
+  cancel_reason?: string | null;
+  qr_payload?: string;
+  telegram_deeplink?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface CashbackTransaction {
+  id: number;
+  amount: number;
+  type: 'earn' | 'spend' | 'adjust';
+  description?: string;
+  order_code?: string | null;
+  created_at: string;
+}
+
+export interface CashbackSummary {
+  balance: number;
+  rate_percent?: number;
+  tier?: string;
+  loyalty_code?: string;
+  transactions: CashbackTransaction[];
+}
+
+export interface DashboardKpis {
+  today_revenue: number;
+  reserved_orders: number;
+  low_stock_count: number;
+  expiring_soon_count: number;
+  today_orders_count: number;
+  cancelled_today_count: number;
+  cashback_issued_today: number;
+}
+
+export interface SalesPoint {
+  date: string;
+  label: string;
+  revenue: number;
+  orders_count: number;
+}
+
+export interface TopProduct {
+  id: number;
+  name_uz: string;
+  name_ru?: string;
+  quantity_sold: number;
+  revenue: number;
+}
+
+export interface AdminDashboard {
+  kpis: DashboardKpis;
+  sales_7d: SalesPoint[];
+  top_products: TopProduct[];
+}
+
+export interface AlertItem {
+  id: number;
+  slug?: string;
+  name_uz: string;
+  name_ru?: string;
+  stock: number;
+  price: number;
+  discount_percent?: number;
+  nearest_expiry_date?: string | null;
+  days_to_expiry?: number | null;
+  is_flash_sale?: boolean;
+}
+
+export interface AdminAlerts {
+  low_stock: AlertItem[];
+  expiring_soon: AlertItem[];
+}
+
+export interface AuditLogEntry {
+  id: number;
+  actor_name?: string;
+  actor_phone?: string;
+  action: string;
+  target_type?: string;
+  target_id?: string | number;
+  reason?: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+export interface AppliedPromo {
+  code: string;
+  discountAmount: number;
+  discountPercent?: number;
+  message?: string;
+}
+
+export interface ApiErrorShape {
+  message: string;
+  status: number;
+  details?: Record<string, unknown>;
+}

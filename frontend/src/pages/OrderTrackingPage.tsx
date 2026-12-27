@@ -1,0 +1,265 @@
+import React from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  Clock,
+  CreditCard,
+  Phone,
+  RefreshCw,
+  Send,
+  Sparkles,
+  User,
+} from 'lucide-react';
+import { api, ApiError } from '../lib/api';
+import { useI18n } from '../i18n';
+import { useCart } from '../lib/cart';
+import { useToast } from '../lib/toast';
+import { formatDateTimeUz, formatSom } from '../lib/format';
+import { Badge, Button, QrCard, Skeleton, StatusStepper } from '../components/ui';
+
+export const OrderTrackingPage: React.FC = () => {
+  const { code = '' } = useParams<{ code: string }>();
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get('token');
+  const { locale, t, pick } = useI18n();
+  const { loadReorderItems } = useCart();
+  const { showToast } = useToast();
+  const botUsername = import.meta.env.VITE_BOT_USERNAME || 'yelkadosh_market_bot';
+
+  const { data: order, isLoading, isError, error } = useQuery({
+    queryKey: ['order', code, token],
+    queryFn: () => api.getOrder(code, token),
+    enabled: Boolean(code),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status && ['pending', 'preparing', 'ready'].includes(status)) {
+        return 5000;
+      }
+      return false;
+    },
+  });
+
+  const reorderMutation = useMutation({
+    mutationFn: () => api.reorder(code),
+    onSuccess: (res) => {
+      if (res.items && res.items.length > 0) {
+        loadReorderItems(res.items);
+        showToast(t.cart.reordered, 'success');
+      } else {
+        showToast(t.common.empty, 'warning');
+      }
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : t.common.errorGeneric, 'error');
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6 lg:px-8">
+        <Skeleton className="h-10 w-56" />
+        <Skeleton className="h-28 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+          <Skeleton className="h-80 rounded-2xl md:col-span-5" />
+          <Skeleton className="h-80 rounded-2xl md:col-span-7" />
+        </div>
+      </div>
+    );
+  }
+
+  if (isError || !order) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center">
+        <h1 className="font-display text-2xl font-extrabold text-brand-ink">{t.orders.notFound}</h1>
+        <p className="mt-2 text-sm text-brand-body">
+          {error instanceof ApiError ? error.message : t.orders.notFoundDesc}
+        </p>
+        <Link to="/catalog" className="mt-6 inline-block">
+          <Button leftIcon={<ArrowLeft className="h-4 w-4" />}>{t.nav.catalog}</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const isActive = ['pending', 'preparing', 'ready'].includes(order.status);
+  const displayCode = order.code.startsWith('#') ? order.code : `#${order.code}`;
+  const cleanCode = order.code.replace(/^#/, '');
+  const qrValue = order.qr_payload || `YM-ORDER:${cleanCode}${token ? `:${token}` : ''}`;
+  const telegramUrl =
+    order.telegram_deeplink ||
+    `https://t.me/${botUsername.replace(/^@/, '')}?start=order_${encodeURIComponent(cleanCode)}`;
+  const slotLabel = order.pickup_slot
+    ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
+    : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru) || '—';
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wider text-brand-body">
+            {t.orders.title}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-3">
+            <h1 className="font-mono text-2xl font-extrabold text-brand-ink tabular-nums sm:text-3xl">
+              {displayCode}
+            </h1>
+            {isActive && (
+              <Badge
+                variant="success"
+                icon={<span className="h-2 w-2 rounded-full bg-brand-green animate-pulse" />}
+              >
+                {t.orders.livePolling}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500 tabular-nums">
+            {formatDateTimeUz(order.created_at, locale)}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            isLoading={reorderMutation.isPending}
+            onClick={() => reorderMutation.mutate()}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            {t.orders.reorder}
+          </Button>
+          <a href={telegramUrl} target="_blank" rel="noreferrer">
+            <Button variant="dark" leftIcon={<Send className="h-4 w-4 text-brand-amber" />}>
+              {t.orders.telegramCta}
+            </Button>
+          </a>
+        </div>
+      </div>
+
+      {/* Live Status Stepper */}
+      <div className="rounded-3xl border border-brand-border bg-white p-5 shadow-card sm:p-6">
+        <StatusStepper status={order.status} cancelReason={order.cancel_reason} />
+      </div>
+
+      {/* Main Content */}
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+        <div className="space-y-4 md:col-span-5">
+          <QrCard
+            value={qrValue}
+            code={displayCode}
+            title={t.orders.qrTitle}
+            subtitle={t.orders.qrSubtitle}
+            size={180}
+          />
+
+          <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card space-y-3">
+            <h2 className="font-display text-sm font-bold text-brand-ink">{t.orders.pickupInfo}</h2>
+            <div className="space-y-2.5 text-sm text-brand-body">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <User className="h-4 w-4 text-slate-400" />
+                  {t.orders.customer}
+                </span>
+                <span className="font-semibold text-brand-ink">{order.customer_name}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="h-4 w-4 text-slate-400" />
+                  {t.orders.phone}
+                </span>
+                <span className="font-semibold text-brand-ink tabular-nums">
+                  {order.customer_phone}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-slate-400" />
+                  {t.orders.slot}
+                </span>
+                <span className="font-semibold text-brand-green-hover">{slotLabel}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <CreditCard className="h-4 w-4 text-slate-400" />
+                  {t.orders.payment}
+                </span>
+                <span className="font-semibold text-brand-ink">
+                  {order.payment_method === 'online' ? t.cart.payOnline : t.cart.payAtPickup}
+                </span>
+              </div>
+              {order.note && (
+                <div className="rounded-xl bg-brand-surface p-3 text-xs text-brand-body">
+                  <strong className="text-brand-ink">{t.orders.note}:</strong> {order.note}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Order items */}
+        <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-card md:col-span-7 flex flex-col">
+          <h2 className="mb-4 font-display text-base font-bold text-brand-ink">
+            {t.orders.itemsTitle}
+          </h2>
+          <div className="divide-y divide-brand-border">
+            {order.items.map((item, idx) => (
+              <div key={item.id ?? `${item.product_id}-${idx}`} className="flex items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm text-brand-ink">
+                    {pick(item.product_name_uz, item.product_name_ru)}
+                  </p>
+                  <p className="text-xs text-brand-body tabular-nums">
+                    {formatSom(item.unit_price, locale)} × {item.quantity}
+                    {item.unit_label ? ` (${item.unit_label})` : ''}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm font-bold text-brand-ink tabular-nums">
+                  {formatSom(item.line_total, locale)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-auto border-t border-brand-border pt-4 space-y-2 text-sm">
+            <div className="flex justify-between text-brand-body">
+              <span>{t.cart.subtotal}</span>
+              <span className="tabular-nums">{formatSom(order.subtotal, locale)}</span>
+            </div>
+            {order.discount_amount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>
+                  {t.cart.promoDiscount}
+                  {order.promo_code ? ` (${order.promo_code})` : ''}
+                </span>
+                <span className="font-semibold tabular-nums">
+                  -{formatSom(order.discount_amount, locale)}
+                </span>
+              </div>
+            )}
+            {order.cashback_used > 0 && (
+              <div className="flex justify-between text-amber-700">
+                <span>{t.cart.cashbackDiscount}</span>
+                <span className="font-semibold tabular-nums">
+                  -{formatSom(order.cashback_used, locale)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-brand-border pt-3 text-lg font-extrabold text-brand-ink">
+              <span>{t.cart.total}</span>
+              <span className="tabular-nums">{formatSom(order.total, locale)}</span>
+            </div>
+            {typeof order.cashback_earned === 'number' && order.cashback_earned > 0 && (
+              <div className="flex items-center justify-between rounded-xl bg-brand-green-soft px-3 py-2 text-xs font-semibold text-emerald-800">
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-brand-green" />
+                  {t.orders.cashbackEarned}
+                </span>
+                <span className="tabular-nums">+{formatSom(order.cashback_earned, locale)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
