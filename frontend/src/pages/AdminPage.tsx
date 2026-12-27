@@ -41,8 +41,9 @@ import {
   getQuickDiscountPreview,
 } from '../lib/format';
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
+import { ProcurementTab } from '../components/admin/ProcurementTab';
 
-type AdminTab = 'kanban' | 'dashboard';
+type AdminTab = 'kanban' | 'procurement' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
 
 const KANBAN_COLUMNS: Array<{
@@ -299,6 +300,18 @@ export const AdminPage: React.FC = () => {
             <Kanban className="h-4 w-4" />
             <span>{t.admin.tabKanban}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setTab('procurement')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
+              tab === 'procurement'
+                ? 'bg-brand-ink text-white'
+                : 'text-brand-body hover:text-brand-ink'
+            }`}
+          >
+            <Package className="h-4 w-4" />
+            <span>{t.admin.tabProcurement}</span>
+          </button>
           {isOwner && (
             <button
               type="button"
@@ -315,6 +328,9 @@ export const AdminPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Tab: Procurement (Kirim) */}
+      {tab === 'procurement' && <ProcurementTab />}
 
       {/* Tab A: Kanban Operator Workbench */}
       {tab === 'kanban' && (

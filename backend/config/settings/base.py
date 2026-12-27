@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.catalog",
+    "apps.procurement",
     "apps.audit",
     "apps.loyalty",
     "apps.orders",

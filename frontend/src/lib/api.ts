@@ -6,8 +6,11 @@ import type {
   AuthResponse,
   CashbackSummary,
   CashbackTransaction,
+  CatalogImportResult,
   Category,
   CreateOrderPayload,
+  GoodsReceipt,
+  GoodsReceiptItem,
   Order,
   OrderItem,
   OrderStatus,
@@ -18,6 +21,7 @@ import type {
   PromoValidationRequest,
   PromoValidationResponse,
   ReorderResult,
+  Supplier,
   User,
 } from '../types';
 import { getStoredLocale } from '../i18n';
@@ -215,6 +219,8 @@ function normalizeProduct(raw: Record<string, unknown>): Product {
     is_favorite: Boolean(raw.is_favorite ?? raw.is_favorited),
     nearest_expiry_date: (raw.nearest_expiry_date as string | null | undefined) ?? null,
     nutrition: (raw.nutrition as Product['nutrition']) ?? null,
+    barcode: (raw.barcode as string | null | undefined) ?? null,
+    sku: (raw.sku as string | null | undefined) ?? null,
   };
 }
 
@@ -683,5 +689,48 @@ export const api = {
     const qs = sp.toString();
     const data = await request<unknown>(`/admin/audit-logs/${qs ? `?${qs}` : ''}`);
     return unwrapList<Record<string, unknown>>(data).map(normalizeAuditLog);
+  },
+
+  // Procurement (Kirim) & Barcode
+  async lookupProductByBarcode(barcode: string): Promise<Product> {
+    const clean = encodeURIComponent(barcode.trim());
+    const data = await request<Record<string, unknown>>(`/products/barcode/${clean}/`);
+    return normalizeProduct(data);
+  },
+  async getSuppliers(search = ''): Promise<Supplier[]> {
+    const qs = search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    const data = await request<unknown>(`/admin/suppliers/${qs}`);
+    return unwrapList<Supplier>(data);
+  },
+  createSupplier(payload: Pick<Supplier, 'name' | 'phone' | 'contact_person' | 'address'>): Promise<Supplier> {
+    return request<Supplier>('/admin/suppliers/', { method: 'POST', body: payload });
+  },
+  async getGoodsReceipts(statusFilter = ''): Promise<GoodsReceipt[]> {
+    const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
+    const data = await request<unknown>(`/admin/goods-receipts/${qs}`);
+    return unwrapList<GoodsReceipt>(data);
+  },
+  createGoodsReceipt(payload: {
+    supplier_id: number;
+    invoice_number?: string;
+    note?: string;
+    items: Array<Pick<GoodsReceiptItem, 'product_id' | 'quantity' | 'cost_price' | 'expiry_date' | 'batch_code'>>;
+  }): Promise<GoodsReceipt> {
+    return request<GoodsReceipt>('/admin/goods-receipts/', { method: 'POST', body: payload });
+  },
+  postGoodsReceipt(id: number, reason = ''): Promise<GoodsReceipt> {
+    return request<GoodsReceipt>(`/admin/goods-receipts/${id}/post/`, {
+      method: 'POST',
+      body: { reason },
+    });
+  },
+  importCatalogFile(file: File, mode: 'dry_run' | 'commit', reason = ''): Promise<CatalogImportResult> {
+    const form = new FormData();
+    form.append('file', file);
+    if (reason.trim()) form.append('reason', reason.trim());
+    return request<CatalogImportResult>(`/admin/catalog/import/?mode=${mode}`, {
+      method: 'POST',
+      body: form,
+    });
   },
 };

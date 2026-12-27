@@ -10,6 +10,7 @@ api_v1_patterns = [
     path("health/", HealthCheckView.as_view(), name="health-check"),
     path("", include("apps.accounts.urls")),
     path("", include("apps.catalog.urls")),
+    path("", include("apps.procurement.urls")),
     path("", include("apps.loyalty.urls")),
     path("", include("apps.orders.urls")),
     path("", include("apps.analytics.urls")),

@@ -285,3 +285,73 @@ export interface ApiErrorShape {
   status: number;
   details?: Record<string, unknown>;
 }
+
+// --- Phase 1: Procurement (Kirim) & Bulk Import ---
+export interface Supplier {
+  id: number;
+  name: string;
+  phone: string;
+  contact_person: string;
+  address: string;
+  tax_id?: string;
+  notes?: string;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface GoodsReceiptItem {
+  id?: number;
+  product_id: number;
+  product_name_uz?: string;
+  product_name_ru?: string;
+  product_barcode?: string | null;
+  product_unit?: string;
+  quantity: number;
+  cost_price: number;
+  expiry_date: string;
+  batch_code?: string;
+  stock_batch?: number | null;
+  line_total?: number;
+}
+
+export interface GoodsReceipt {
+  id: number;
+  code: string;
+  supplier: number;
+  supplier_name: string;
+  status: 'draft' | 'posted';
+  invoice_number: string;
+  total_cost: number;
+  note: string;
+  created_by_name?: string;
+  posted_by_name?: string;
+  posted_at?: string | null;
+  created_at: string;
+  items: GoodsReceiptItem[];
+}
+
+export interface CatalogImportRow {
+  row: number;
+  action: 'create' | 'update' | 'invalid';
+  barcode?: string | null;
+  sku?: string | null;
+  name_uz: string;
+  price?: number | null;
+  cost_price?: number | null;
+  quantity?: number | null;
+  expiry_date?: string | null;
+  errors: string[];
+}
+
+export interface CatalogImportResult {
+  mode: 'dry_run' | 'commit';
+  committed: boolean;
+  summary: {
+    total: number;
+    created: number;
+    updated: number;
+    invalid: number;
+    batches_created?: number;
+  };
+  rows: CatalogImportRow[];
+}

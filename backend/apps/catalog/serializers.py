@@ -40,6 +40,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "price",
             "old_price",
             "discount_percent",
+            "barcode",
+            "sku",
             "is_flash_sale",
             "is_popular",
             "image_url",
@@ -81,7 +83,17 @@ class StockBatchSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StockBatch
-        fields = ("id", "product_id", "product_slug", "product_name_uz", "quantity", "expiry_date", "cost_price", "created_at")
+        fields = (
+            "id",
+            "product_id",
+            "product_slug",
+            "product_name_uz",
+            "quantity",
+            "expiry_date",
+            "cost_price",
+            "batch_code",
+            "created_at",
+        )
 
 
 class QuickDiscountSerializer(serializers.Serializer):
@@ -99,6 +111,9 @@ class QuickDiscountSerializer(serializers.Serializer):
 class AdminProductUpdateSerializer(serializers.Serializer):
     price = serializers.IntegerField(min_value=100, required=False)
     old_price = serializers.IntegerField(min_value=100, required=False, allow_null=True)
+    cost_price = serializers.IntegerField(min_value=0, required=False)
+    barcode = serializers.CharField(max_length=64, required=False, allow_blank=True, allow_null=True)
+    sku = serializers.CharField(max_length=64, required=False, allow_blank=True, allow_null=True)
     is_flash_sale = serializers.BooleanField(required=False)
     is_active = serializers.BooleanField(required=False)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
@@ -109,6 +124,7 @@ class AdminStockBatchCreateSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1)
     expiry_date = serializers.DateField()
     cost_price = serializers.IntegerField(min_value=0)
+    batch_code = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     reason = serializers.CharField(max_length=500, allow_blank=False)
 
     def validate_reason(self, value: str) -> str:
