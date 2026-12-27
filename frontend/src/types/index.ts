@@ -6,7 +6,47 @@ export type OrderStatus = 'received' | 'preparing' | 'ready' | 'completed' | 'ca
 
 export type PaymentMethod = 'cash' | 'card' | 'nasiya' | 'pickup' | 'online';
 
-export type SortOption = 'popular' | 'price_asc' | 'price_desc' | 'discount';
+export type SortOption = 'popular' | 'price_asc' | 'price_desc' | 'discount' | 'newest';
+
+export interface Banner {
+  id: number;
+  title_uz: string;
+  title_ru: string;
+  subtitle_uz: string;
+  subtitle_ru: string;
+  cta_text_uz: string;
+  cta_text_ru: string;
+  cta_url: string;
+  desktop_image: string;
+  mobile_image: string;
+  bg_color: string;
+  sort_order: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BannerPayload {
+  title_uz: string;
+  title_ru: string;
+  subtitle_uz?: string;
+  subtitle_ru?: string;
+  cta_text_uz?: string;
+  cta_text_ru?: string;
+  cta_url?: string;
+  desktop_image?: string;
+  mobile_image?: string;
+  desktop_image_file?: File | null;
+  mobile_image_file?: File | null;
+  bg_color?: string;
+  sort_order?: number;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  is_active?: boolean;
+  reason?: string;
+}
 
 export interface User {
   id: number;

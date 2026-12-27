@@ -7,3 +7,5 @@ export { CartDrawer } from './CartDrawer';
 export { AuthModal } from './AuthModal';
 export { Header } from './Header';
 export { Footer } from './Footer';
+export { HeroBannerCarousel } from './HeroBannerCarousel';
+export { QuickTilesStrip } from './QuickTilesStrip';

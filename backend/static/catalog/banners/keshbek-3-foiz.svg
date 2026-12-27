@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420">
+  <defs>
+    <linearGradient id="bbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <radialGradient id="bglow" cx="72%" cy="48%" r="46%">
+      <stop offset="0%" stop-color="#16A34A" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#16A34A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="720" height="420" rx="32" fill="url(#bbg)"/>
+  <circle cx="560" cy="200" r="220" fill="url(#bglow)"/>
+  <circle cx="620" cy="90" r="85" fill="#16A34A" fill-opacity="0.16"/>
+  <circle cx="110" cy="360" r="95" fill="#16A34A" fill-opacity="0.12"/>
+  <rect x="44" y="42" width="186" height="40" rx="20" fill="#16A34A"/>
+  <text x="137" y="68" font-size="16" font-weight="800" fill="#FFFFFF" text-anchor="middle" font-family="Inter, system-ui, sans-serif">BONUS DASTURI</text>
+  <rect x="44" y="256" width="380" height="114" rx="24" fill="rgba(255,255,255,0.10)"/>
+  <text x="72" y="305" font-size="28" font-weight="800" fill="#FFFFFF" font-family="Inter, system-ui, sans-serif">3% Keshbek VIP</text>
+  <text x="72" y="341" font-size="19" font-weight="600" fill="#CBD5E1" font-family="Inter, system-ui, sans-serif">Keyingi xaridlarda ishlating</text>
+  <circle cx="556" cy="212" r="118" fill="rgba(255,255,255,0.10)" stroke="#16A34A" stroke-opacity="0.35" stroke-width="4"/>
+  <text x="556" y="246" font-size="122" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif">🎁</text>
+</svg>

@@ -17,12 +17,23 @@ import type { Product } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
 import { Badge, Button, ProductCardSkeleton } from '../components/ui';
-import { ProductCard, ProductDetailModal } from '../components/domain';
+import {
+  HeroBannerCarousel,
+  ProductCard,
+  ProductDetailModal,
+  QuickTilesStrip,
+} from '../components/domain';
 
 export const HomePage: React.FC = () => {
   const { t, pick } = useI18n();
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const botUsername = import.meta.env.VITE_BOT_USERNAME || 'yelkadosh_market_bot';
+
+  const { data: banners = [], isLoading: bannersLoading } = useQuery({
+    queryKey: ['banners'],
+    queryFn: () => api.getBanners(),
+    staleTime: 60_000,
+  });
 
   const { data: categories = [] } = useQuery({
     queryKey: ['categories'],
@@ -37,11 +48,19 @@ export const HomePage: React.FC = () => {
   });
 
   const featuredDeals = products.slice(0, 8);
+  const showDynamicHero = bannersLoading || banners.length > 0;
 
   return (
-    <div className="space-y-12 pb-8 sm:space-y-16">
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b border-brand-border bg-gradient-to-br from-emerald-50/90 via-white to-amber-50/50">
+    <div className="space-y-8 pb-8 sm:space-y-12">
+      {/* Dynamic Hero Banner Carousel + Quick Tiles Strip */}
+      {showDynamicHero ? (
+        <div className="space-y-4 sm:space-y-5">
+          <HeroBannerCarousel banners={banners} isLoading={bannersLoading} />
+          <QuickTilesStrip />
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <section className="relative overflow-hidden border-b border-brand-border bg-gradient-to-br from-emerald-50/90 via-white to-amber-50/50">
         <div
           className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-emerald-200/35 blur-3xl"
           aria-hidden="true"
@@ -143,6 +162,9 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </section>
+          <QuickTilesStrip />
+        </div>
+      )}
 
       {/* How it works */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

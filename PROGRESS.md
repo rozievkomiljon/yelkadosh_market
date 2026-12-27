@@ -37,13 +37,20 @@
   - `bot/app/ai_sales.py` (qatiy function calling + LLM kaliti bo'lmaganda/timeoutda deterministik fallback) va `ai_assistant.py` (tasdiqlash tugmasi bilan).
   - Egasi uchun `/shift`, `/nasiya`, `/profit` buyruqlari va yangilangan `23:05` tungi hisobot.
 - **7-bosqich — To'liq tekshiruv va hujjatlar**:
-  - `.env.example`, `docs/OPERATIONS.md`, `PROGRESS.md` yangilandi; barcha backend, frontend va bot testlari ishga tushirilmoqda.
+  - `.env.example`, `docs/OPERATIONS.md`, `PROGRESS.md` yangilandi; barcha backend, frontend va bot testlari muvaffaqiyatli yakunlandi.
+- **8-bosqich — Uzum-style bannerlar, tezkor plitkalar, WebP, kesh va PWA (`feat/uzum-style-banners-and-perf`)**:
+  - `catalog.Banner` modeli (`title_uz/ru`, `subtitle_uz/ru`, `cta_text_uz/ru`, `cta_url`, `desktop_image`, `mobile_image`, `bg_color`, `sort_order`, `starts_at`, `ends_at`, `is_active`), `0003_banner` migratsiyasi va 3 ta standart o'zbek/rus banner (`seed_yelkadosh`).
+  - `GET /api/v1/banners/` (Redis/locmem 120s kesh + `save`/`delete`/signal invalidatsiyasi + real vaqt sana filtri) va `/api/v1/admin/banners/` CRUD + `reorder` (`staff`/`owner` RBAC + `AuditLog`).
+  - `Pillow` asosida xavfsiz WebP siqish (`quality=82`, bannerlar `≤1400px` / mobil va mahsulotlar `≤800px`) va `POST /api/v1/admin/products/<pk>/image/`.
+  - Frontend: `HeroBannerCarousel` (swipe, auto-play, hover-pause, dots, arrows, 1-slaydda `fetchpriority="high"`, qolganlarida `loading="lazy"`), 6 ta `QuickTilesStrip`, `CartDrawer` promokod/keshbek progress bari va kategoriya bo'yicha upsell chiplari.
+  - PWA: `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` va `#16A34A` `theme-color`.
+  - `/admin` ichida **Bannerlar** boshqaruv tabi (yaratish, tahrirlash, faol/noaktiv, tartiblash, o'chirish va jonli ko'rinish).
 
 ## Jarayonda
-- 7-bosqich: yakuniy test to'plamlari va branch/commit tozalik tekshiruvi.
+- Backend test to'plamining yakunlanishi kutilmoqda, so'ng PR #5 ochilib CI tekshiriladi.
 
 ## Keyingi qadamlar
-1. `feat/full-market-automation` branchini GitHub'ga push qilib PR ochish (yoki PR #1 merge'dan keyin birlashtirish).
+1. `feat/uzum-style-banners-and-perf` branchini GitHub'ga push qilib PR #5 ochish va yashil CI ni tasdiqlash.
 2. Production `.env` sirlarini kiritish (`BOT_TOKEN`, `CLICK_*`, `PAYME_*`, ixtiyoriy `AI_BOT_ENABLED` + `LLM_API_KEY`).
 3. Do'kon egasi uchun POS PIN kodini o'rnatish (`POST /api/v1/owner/pos-pin/`).
 

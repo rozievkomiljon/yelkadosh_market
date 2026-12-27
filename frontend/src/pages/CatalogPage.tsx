@@ -17,26 +17,47 @@ export const CatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const parseSortParam = (raw: string | null): SortOption => {
+    if (
+      raw === 'price_asc' ||
+      raw === 'price_desc' ||
+      raw === 'discount' ||
+      raw === 'newest' ||
+      raw === 'popular'
+    ) {
+      return raw;
+    }
+    return 'popular';
+  };
+
   const initialCategory = searchParams.get('category') || '';
   const initialSearch = searchParams.get('search') || '';
   const initialOnSale = searchParams.get('on_sale') === 'true';
   const initialFlashSale = searchParams.get('is_flash_sale') === 'true';
+  const initialInStock = searchParams.get('in_stock') === 'true';
+  const initialSort = parseSortParam(searchParams.get('sort'));
 
   const [searchInput, setSearchInput] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
-  const [sort, setSort] = useState<SortOption>('popular');
-  const [inStock, setInStock] = useState(false);
+  const [sort, setSort] = useState<SortOption>(initialSort);
+  const [inStock, setInStock] = useState(initialInStock);
   const [onSale, setOnSale] = useState(initialOnSale);
   const [isFlashSale, setIsFlashSale] = useState(initialFlashSale);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   useEffect(() => {
     const cat = searchParams.get('category') || '';
-    if (cat !== selectedCategory) {
-      setSelectedCategory(cat);
-    }
-  }, [searchParams, selectedCategory]);
+    const nextFlash = searchParams.get('is_flash_sale') === 'true';
+    const nextOnSale = searchParams.get('on_sale') === 'true';
+    const nextInStock = searchParams.get('in_stock') === 'true';
+    const nextSort = parseSortParam(searchParams.get('sort'));
+    setSelectedCategory(cat);
+    if (searchParams.has('is_flash_sale')) setIsFlashSale(nextFlash);
+    if (searchParams.has('on_sale')) setOnSale(nextOnSale);
+    if (searchParams.has('in_stock')) setInStock(nextInStock);
+    if (searchParams.has('sort')) setSort(nextSort);
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -164,6 +185,7 @@ export const CatalogPage: React.FC = () => {
               <option value="price_asc">{t.catalog.sortPriceAsc}</option>
               <option value="price_desc">{t.catalog.sortPriceDesc}</option>
               <option value="discount">{t.catalog.sortDiscount}</option>
+              <option value="newest">{t.catalog.sortNewest}</option>
             </select>
           </div>
         </div>

@@ -127,3 +127,53 @@ class Favorite(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id}:{self.product_id}"
+
+
+class Banner(models.Model):
+    title_uz = models.CharField(max_length=160)
+    title_ru = models.CharField(max_length=160)
+    subtitle_uz = models.CharField(max_length=300, blank=True, default="")
+    subtitle_ru = models.CharField(max_length=300, blank=True, default="")
+    cta_text_uz = models.CharField(max_length=64, blank=True, default="")
+    cta_text_ru = models.CharField(max_length=64, blank=True, default="")
+    cta_url = models.CharField(max_length=300, blank=True, default="/catalog")
+    desktop_image = models.CharField(max_length=500, blank=True, default="")
+    mobile_image = models.CharField(max_length=500, blank=True, default="")
+    bg_color = models.CharField(max_length=32, default="#ECFDF5")
+    sort_order = models.PositiveSmallIntegerField(default=0, db_index=True)
+    starts_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    ends_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "catalog_banners"
+        ordering = ["sort_order", "id"]
+
+    def save(self, *args, **kwargs):
+        from .services import invalidate_banners_cache
+
+        super().save(*args, **kwargs)
+        invalidate_banners_cache()
+
+    def delete(self, *args, **kwargs):
+        from .services import invalidate_banners_cache
+
+        result = super().delete(*args, **kwargs)
+        invalidate_banners_cache()
+        return result
+
+    def __str__(self) -> str:
+        return self.title_uz
+
+
+from django.db.models.signals import post_delete, post_save  # noqa: E402
+from django.dispatch import receiver  # noqa: E402
+
+
+@receiver([post_save, post_delete], sender=Banner)
+def _clear_banners_cache_signal(sender, **kwargs):
+    from .services import invalidate_banners_cache
+
+    invalidate_banners_cache()

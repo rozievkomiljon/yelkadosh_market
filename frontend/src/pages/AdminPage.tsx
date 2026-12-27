@@ -14,6 +14,7 @@ import {
   ArrowRight,
   BarChart3,
   Clock,
+  Image as ImageIcon,
   Kanban,
   Package,
   Phone,
@@ -47,8 +48,9 @@ import { Badge, Button, Modal, Skeleton } from '../components/ui';
 import { ProcurementTab } from '../components/admin/ProcurementTab';
 import { NasiyaTab } from '../components/admin/NasiyaTab';
 import { FinancePnlPanel } from '../components/admin/FinancePnlPanel';
+import { BannersTab } from '../components/admin/BannersTab';
 
-type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'dashboard';
+type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'banners' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
 type OrderQuickFilter = 'all' | 'today' | 'tomorrow' | 'ready' | 'cash' | 'nasiya';
 
@@ -332,7 +334,7 @@ export const AdminPage: React.FC = () => {
           <p className="mt-1 text-sm text-brand-body">{t.admin.subtitle}</p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-brand-border bg-white p-1 shadow-sm">
+        <div className="flex flex-wrap rounded-xl border border-brand-border bg-white p-1 shadow-sm">
           <button
             type="button"
             onClick={() => setTab('kanban')}
@@ -344,6 +346,18 @@ export const AdminPage: React.FC = () => {
           >
             <Kanban className="h-4 w-4" />
             <span>{t.admin.tabKanban}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('banners')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
+              tab === 'banners'
+                ? 'bg-brand-ink text-white'
+                : 'text-brand-body hover:text-brand-ink'
+            }`}
+          >
+            <ImageIcon className="h-4 w-4" />
+            <span>{t.admin.tabBanners}</span>
           </button>
           <button
             type="button"
@@ -385,6 +399,9 @@ export const AdminPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Tab: Banners Manager */}
+      {tab === 'banners' && <BannersTab />}
 
       {/* Tab: Procurement (Kirim) */}
       {tab === 'procurement' && <ProcurementTab />}

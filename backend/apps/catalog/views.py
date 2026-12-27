@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.db.models import Count, Q
 from rest_framework import status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -10,16 +11,32 @@ from apps.core.exceptions import LocalizedBadRequest, LocalizedNotFound
 from apps.core.i18n import tr
 from apps.core.permissions import IsOwner, IsStaffOrOwner
 
-from .models import Category, Favorite, Product, StockBatch
+from .media_utils import (
+    BANNER_DESKTOP_MAX_WIDTH,
+    BANNER_MOBILE_MAX_WIDTH,
+    PRODUCT_MAX_WIDTH,
+    WEBP_QUALITY,
+    save_optimized_webp,
+)
+from .models import Banner, Category, Favorite, Product, StockBatch
 from .serializers import (
     AdminProductUpdateSerializer,
     AdminStockBatchCreateSerializer,
+    BannerReorderSerializer,
+    BannerSerializer,
+    BannerWriteSerializer,
     CategorySerializer,
+    ProductImageUploadSerializer,
     ProductSerializer,
     QuickDiscountSerializer,
     StockBatchSerializer,
 )
-from .services import annotate_products_queryset, apply_product_filters
+from .services import (
+    annotate_products_queryset,
+    apply_product_filters,
+    get_active_banners_serialized,
+    invalidate_banners_cache,
+)
 
 
 class CategoryListView(APIView):
@@ -229,3 +246,235 @@ class AdminStockBatchCreateView(APIView):
             )
 
         return Response(StockBatchSerializer(batch).data, status=status.HTTP_201_CREATED)
+
+
+def _banner_snapshot(banner: Banner) -> dict:
+    return {
+        "id": banner.id,
+        "title_uz": banner.title_uz,
+        "title_ru": banner.title_ru,
+        "cta_url": banner.cta_url,
+        "bg_color": banner.bg_color,
+        "sort_order": banner.sort_order,
+        "is_active": banner.is_active,
+        "starts_at": banner.starts_at.isoformat() if banner.starts_at else None,
+        "ends_at": banner.ends_at.isoformat() if banner.ends_at else None,
+        "desktop_image": banner.desktop_image,
+        "mobile_image": banner.mobile_image,
+    }
+
+
+class BannerListView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(get_active_banners_serialized())
+
+
+class AdminBannerListCreateView(APIView):
+    permission_classes = [IsStaffOrOwner]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get(self, request):
+        banners = Banner.objects.all().order_by("sort_order", "id")
+        return Response(BannerSerializer(banners, many=True).data)
+
+    def post(self, request):
+        serializer = BannerWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        desktop_file = data.pop("desktop_image_file", None)
+        mobile_file = data.pop("mobile_image_file", None)
+        reason = (data.pop("reason", "") or "").strip()
+
+        if desktop_file is not None:
+            data["desktop_image"] = save_optimized_webp(
+                desktop_file,
+                subdir="banners",
+                max_width=BANNER_DESKTOP_MAX_WIDTH,
+                quality=WEBP_QUALITY,
+            )
+        if mobile_file is not None:
+            data["mobile_image"] = save_optimized_webp(
+                mobile_file,
+                subdir="banners",
+                max_width=BANNER_MOBILE_MAX_WIDTH,
+                quality=WEBP_QUALITY,
+            )
+
+        with transaction.atomic():
+            banner = Banner.objects.create(**data)
+            log_audit(
+                actor=request.user,
+                action="banner_created",
+                entity_type="banner",
+                entity_id=banner.id,
+                old_value=None,
+                new_value=_banner_snapshot(banner),
+                reason=reason or f"Yangi banner qo'shildi: {banner.title_uz}",
+            )
+        return Response(BannerSerializer(banner).data, status=status.HTTP_201_CREATED)
+
+
+class AdminBannerDetailView(APIView):
+    permission_classes = [IsStaffOrOwner]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get(self, request, pk: int):
+        banner = Banner.objects.filter(pk=pk).first()
+        if not banner:
+            raise LocalizedNotFound(tr("Banner topilmadi.", "Баннер не найден."))
+        return Response(BannerSerializer(banner).data)
+
+    def patch(self, request, pk: int):
+        banner = Banner.objects.filter(pk=pk).first()
+        if not banner:
+            raise LocalizedNotFound(tr("Banner topilmadi.", "Баннер не найден."))
+        serializer = BannerWriteSerializer(banner, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        desktop_file = data.pop("desktop_image_file", None)
+        mobile_file = data.pop("mobile_image_file", None)
+        reason = (data.pop("reason", "") or "").strip()
+
+        if desktop_file is not None:
+            data["desktop_image"] = save_optimized_webp(
+                desktop_file,
+                subdir="banners",
+                max_width=BANNER_DESKTOP_MAX_WIDTH,
+                quality=WEBP_QUALITY,
+            )
+        if mobile_file is not None:
+            data["mobile_image"] = save_optimized_webp(
+                mobile_file,
+                subdir="banners",
+                max_width=BANNER_MOBILE_MAX_WIDTH,
+                quality=WEBP_QUALITY,
+            )
+
+        with transaction.atomic():
+            banner = Banner.objects.select_for_update().filter(pk=pk).first()
+            if not banner:
+                raise LocalizedNotFound(tr("Banner topilmadi.", "Баннер не найден."))
+            old_snapshot = _banner_snapshot(banner)
+            for field, val in data.items():
+                setattr(banner, field, val)
+            banner.save()
+            log_audit(
+                actor=request.user,
+                action="banner_updated",
+                entity_type="banner",
+                entity_id=banner.id,
+                old_value=old_snapshot,
+                new_value=_banner_snapshot(banner),
+                reason=reason or f"Banner yangilandi: {banner.title_uz}",
+            )
+        return Response(BannerSerializer(banner).data)
+
+    def delete(self, request, pk: int):
+        with transaction.atomic():
+            banner = Banner.objects.select_for_update().filter(pk=pk).first()
+            if not banner:
+                raise LocalizedNotFound(tr("Banner topilmadi.", "Баннер не найден."))
+            old_snapshot = _banner_snapshot(banner)
+            banner_id = banner.id
+            banner_title = banner.title_uz
+            banner.delete()
+            log_audit(
+                actor=request.user,
+                action="banner_deleted",
+                entity_type="banner",
+                entity_id=banner_id,
+                old_value=old_snapshot,
+                new_value=None,
+                reason=f"Banner o'chirildi: {banner_title}",
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminBannerReorderView(APIView):
+    permission_classes = [IsStaffOrOwner]
+
+    def post(self, request):
+        serializer = BannerReorderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ordered_ids = serializer.validated_data["ordered_ids"]
+        reason = (serializer.validated_data.get("reason") or "").strip()
+
+        with transaction.atomic():
+            existing = {b.id: b for b in Banner.objects.select_for_update().filter(id__in=ordered_ids)}
+            if len(existing) != len(set(ordered_ids)):
+                raise LocalizedBadRequest(
+                    tr("Ba'zi bannerlar topilmadi.", "Некоторые баннеры не найдены.")
+                )
+            old_order = list(
+                Banner.objects.order_by("sort_order", "id").values_list("id", flat=True)
+            )
+            seen = set()
+            sort_idx = 1
+            for bid in ordered_ids:
+                if bid in seen:
+                    continue
+                seen.add(bid)
+                b = existing[bid]
+                b.sort_order = sort_idx
+                b.save(update_fields=["sort_order", "updated_at"])
+                sort_idx += 1
+            invalidate_banners_cache()
+            log_audit(
+                actor=request.user,
+                action="banner_reordered",
+                entity_type="banner",
+                entity_id="order",
+                old_value={"ordered_ids": old_order},
+                new_value={"ordered_ids": ordered_ids},
+                reason=reason or "Bannerlar tartibi yangilandi",
+            )
+        banners = Banner.objects.all().order_by("sort_order", "id")
+        return Response(BannerSerializer(banners, many=True).data)
+
+
+class AdminProductImageUploadView(APIView):
+    permission_classes = [IsStaffOrOwner]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request, pk: int):
+        serializer = ProductImageUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        uploaded = serializer.validated_data["image"]
+        reason = (serializer.validated_data.get("reason") or "").strip()
+
+        product = Product.objects.filter(pk=pk).first()
+        if not product:
+            raise LocalizedNotFound(tr("Mahsulot topilmadi.", "Товар не найден."))
+
+        webp_url = save_optimized_webp(
+            uploaded,
+            subdir="products",
+            max_width=PRODUCT_MAX_WIDTH,
+            quality=WEBP_QUALITY,
+        )
+
+        with transaction.atomic():
+            product = Product.objects.select_for_update().select_related("category").filter(pk=pk).first()
+            if not product:
+                raise LocalizedNotFound(tr("Mahsulot topilmadi.", "Товар не найден."))
+            old_url = product.image_url
+            product.image_url = webp_url
+            gallery = [u for u in (product.gallery_urls or []) if u and u != webp_url]
+            product.gallery_urls = [webp_url] + gallery[:4]
+            product.save(update_fields=["image_url", "gallery_urls", "updated_at"])
+            log_audit(
+                actor=request.user,
+                action="product_image_uploaded",
+                entity_type="product",
+                entity_id=product.id,
+                old_value={"image_url": old_url},
+                new_value={"image_url": webp_url},
+                reason=reason or f"Mahsulot rasmi WebP formatida yuklandi: {product.name_uz}",
+            )
+
+        annotated = annotate_products_queryset(
+            Product.objects.filter(pk=pk).select_related("category")
+        ).first()
+        return Response(ProductSerializer(annotated, context={"request": request}).data)

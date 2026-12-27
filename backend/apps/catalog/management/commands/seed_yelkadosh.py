@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
-from apps.catalog.models import Category, Product, StockBatch
+from apps.catalog.models import Banner, Category, Product, StockBatch
 from apps.loyalty.models import CashbackTransaction, PromoCode
 from apps.loyalty.services import get_cashback_balance, record_cashback_transaction
 from apps.orders.models import Order, OrderItem, OrderSequence, PickupSlot
@@ -346,6 +346,84 @@ PRODUCTS_DATA = [
     },
 ]
 
+def _render_banner_svg(label: str, headline: str, accent: str, secondary: str, badge: str, emoji: str, dark: bool = False) -> str:
+    safe_label = escape(label[:28])
+    safe_headline = escape(headline[:36])
+    safe_badge = escape(badge[:18])
+    bg_a = "#0F172A" if dark else "#FFFFFF"
+    bg_b = "#1E293B" if dark else accent
+    fg = "#FFFFFF" if dark else "#0F172A"
+    sub_fg = "#CBD5E1" if dark else "#334155"
+    card_bg = "rgba(255,255,255,0.10)" if dark else "rgba(255,255,255,0.82)"
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420">
+  <defs>
+    <linearGradient id="bbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="{bg_a}"/>
+      <stop offset="100%" stop-color="{bg_b}"/>
+    </linearGradient>
+    <radialGradient id="bglow" cx="72%" cy="48%" r="46%">
+      <stop offset="0%" stop-color="{secondary}" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="{secondary}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="720" height="420" rx="32" fill="url(#bbg)"/>
+  <circle cx="560" cy="200" r="220" fill="url(#bglow)"/>
+  <circle cx="620" cy="90" r="85" fill="{secondary}" fill-opacity="0.16"/>
+  <circle cx="110" cy="360" r="95" fill="{secondary}" fill-opacity="0.12"/>
+  <rect x="44" y="42" width="186" height="40" rx="20" fill="{secondary}"/>
+  <text x="137" y="68" font-size="16" font-weight="800" fill="#FFFFFF" text-anchor="middle" font-family="Inter, system-ui, sans-serif">{safe_badge}</text>
+  <rect x="44" y="256" width="380" height="114" rx="24" fill="{card_bg}"/>
+  <text x="72" y="305" font-size="28" font-weight="800" fill="{fg}" font-family="Inter, system-ui, sans-serif">{safe_headline}</text>
+  <text x="72" y="341" font-size="19" font-weight="600" fill="{sub_fg}" font-family="Inter, system-ui, sans-serif">{safe_label}</text>
+  <circle cx="556" cy="212" r="118" fill="{card_bg}" stroke="{secondary}" stroke-opacity="0.35" stroke-width="4"/>
+  <text x="556" y="246" font-size="122" text-anchor="middle" font-family="Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, sans-serif">{emoji}</text>
+</svg>
+"""
+
+
+BANNERS_DATA = [
+    {
+        "title_uz": "Click & Collect: 20 daqiqada tayyor",
+        "title_ru": "Click & Collect: готово за 20 минут",
+        "subtitle_uz": "Shahre Korddagi Yelkadosh Marketdan onlayn band qiling va navbatsiz QR kod bilan olib keting.",
+        "subtitle_ru": "Бронируйте свежие продукты онлайн и забирайте готовый заказ по QR-коду без очереди.",
+        "cta_text_uz": "Katalogga o'tish",
+        "cta_text_ru": "Перейти в каталог",
+        "cta_url": "/catalog",
+        "bg_color": "#ECFDF5",
+        "sort_order": 1,
+        "slug": "click-collect-20min",
+        "svg": ("Navbatsiz olib keting", "20 daq tayyor", "#D1FAE5", "#16A34A", "CLICK & COLLECT", "🛍️", False),
+    },
+    {
+        "title_uz": "Haftalik -30% Tezkor sotuv",
+        "title_ru": "Еженедельная распродажа -30%",
+        "subtitle_uz": "Yangi va sara mahsulotlarga maksimal chegirma. YELKA10 promokodi bilan qo'shimcha -10%!",
+        "subtitle_ru": "Максимальные скидки на свежие продукты. Промокод YELKA10 даёт ещё -10%!",
+        "cta_text_uz": "Tezkor sotuvga o'tish",
+        "cta_text_ru": "Смотреть скидки",
+        "cta_url": "/catalog?is_flash_sale=true",
+        "bg_color": "#FEF3C7",
+        "sort_order": 2,
+        "slug": "haftalik-tezkor-sotuv",
+        "svg": ("YELKA10 bilan yana -10%", "Haftalik -30%", "#FDE68A", "#D97706", "TEZKOR SOTUV", "🔥", False),
+    },
+    {
+        "title_uz": "Har bir xariddan 3% keshbek",
+        "title_ru": "3% кешбэк с каждой покупки",
+        "subtitle_uz": "Bonuslarni yig'ing va keyingi xaridlarda to'lov sifatida ishlating. Oddiy va shaffof.",
+        "subtitle_ru": "Копите бонусы и оплачивайте ими следующие заказы. Просто и прозрачно.",
+        "cta_text_uz": "Aksiyalarni ko'rish",
+        "cta_text_ru": "Смотреть акции",
+        "cta_url": "/promos",
+        "bg_color": "#0F172A",
+        "sort_order": 3,
+        "slug": "keshbek-3-foiz",
+        "svg": ("Keyingi xaridlarda ishlating", "3% Keshbek VIP", "#1E293B", "#16A34A", "BONUS DASTURI", "🎁", True),
+    },
+]
+
+
 SLOTS_DATA = [
     {"code": "express", "label_uz": "Tezkor 20–30 daq", "label_ru": "Экспресс 20–30 мин", "start": time(8, 0), "end": time(23, 0), "max_orders": 25, "is_express": True},
     {"code": "slot_16_17", "label_uz": "16:00–17:00", "label_ru": "16:00–17:00", "start": time(16, 0), "end": time(17, 0), "max_orders": 20, "is_express": False},
@@ -461,6 +539,35 @@ class Command(BaseCommand):
                 },
             ):
                 Supplier.objects.get_or_create(name=sdata["name"], defaults=sdata)
+
+            # 2c. Default Hero Banners (idempotent)
+            banner_svg_dir = Path(settings.BASE_DIR) / "static" / "catalog" / "banners"
+            banner_svg_dir.mkdir(parents=True, exist_ok=True)
+            for bdata in BANNERS_DATA:
+                svg_path = banner_svg_dir / f"{bdata['slug']}.svg"
+                if not svg_path.exists():
+                    label, headline, accent, secondary, badge, emoji, dark = bdata["svg"]
+                    svg_path.write_text(
+                        _render_banner_svg(label, headline, accent, secondary, badge, emoji, dark=dark),
+                        encoding="utf-8",
+                    )
+                img_url = f"/static/catalog/banners/{bdata['slug']}.svg"
+                Banner.objects.get_or_create(
+                    title_uz=bdata["title_uz"],
+                    defaults={
+                        "title_ru": bdata["title_ru"],
+                        "subtitle_uz": bdata["subtitle_uz"],
+                        "subtitle_ru": bdata["subtitle_ru"],
+                        "cta_text_uz": bdata["cta_text_uz"],
+                        "cta_text_ru": bdata["cta_text_ru"],
+                        "cta_url": bdata["cta_url"],
+                        "desktop_image": img_url,
+                        "mobile_image": img_url,
+                        "bg_color": bdata["bg_color"],
+                        "sort_order": bdata["sort_order"],
+                        "is_active": True,
+                    },
+                )
 
             # 3. Pickup Slots
             slots_by_code = {}
@@ -729,6 +836,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"Seed complete: {Category.objects.count()} categories, "
                 f"{Product.objects.count()} products, "
+                f"{Banner.objects.count()} banners, "
                 f"{StockBatch.objects.count()} stock batches, "
                 f"{PickupSlot.objects.count()} slots, "
                 f"{Order.objects.count()} orders, "
