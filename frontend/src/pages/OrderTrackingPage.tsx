@@ -13,11 +13,18 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, ONLINE_PAYMENTS_ENABLED } from '../lib/api';
 import { useI18n } from '../i18n';
 import { useCart } from '../lib/cart';
 import { useToast } from '../lib/toast';
-import { formatDateTimeUz, formatSom, formatTimeOnly } from '../lib/format';
+import {
+  formatDateTimeUz,
+  formatDateUz,
+  formatSom,
+  formatTimeOnly,
+  getPaymentMethodLabel,
+  getPickupCountdown,
+} from '../lib/format';
 import { Badge, Button, QrCard, Skeleton, StatusStepper } from '../components/ui';
 
 export const OrderTrackingPage: React.FC = () => {
@@ -114,6 +121,10 @@ export const OrderTrackingPage: React.FC = () => {
   const slotLabel = order.pickup_slot
     ? pick(order.pickup_slot.label_uz, order.pickup_slot.label_ru)
     : pick(order.pickup_slot_label_uz, order.pickup_slot_label_ru) || '—';
+  const payMeta = getPaymentMethodLabel(order.payment_method, locale);
+  const countdown = isActive
+    ? getPickupCountdown(order.pickup_date, order.pickup_end_time, locale)
+    : null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
@@ -190,6 +201,30 @@ export const OrderTrackingPage: React.FC = () => {
 
       {/* Live Status Stepper */}
       <div className="rounded-3xl border border-brand-border bg-white p-5 shadow-card sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-brand-green-soft px-4 py-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+              {locale === 'ru' ? 'Время самовывоза' : 'Olib ketish vaqti'}
+            </p>
+            <p className="mt-0.5 font-display text-lg font-extrabold text-brand-ink tabular-nums">
+              {order.pickup_date ? `${formatDateUz(order.pickup_date, locale)} · ` : ''}
+              {order.pickup_start_time && order.pickup_end_time
+                ? `${order.pickup_start_time}–${order.pickup_end_time}`
+                : slotLabel}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {countdown && (
+              <Badge
+                variant={countdown.urgency === 'overdue' ? 'warning' : 'success'}
+                className="tabular-nums"
+              >
+                {countdown.label}
+              </Badge>
+            )}
+            <Badge variant={payMeta.tone}>{payMeta.full}</Badge>
+          </div>
+        </div>
         <StatusStepper status={order.status} cancelReason={order.cancel_reason} />
       </div>
 
@@ -235,11 +270,10 @@ export const OrderTrackingPage: React.FC = () => {
                   <CreditCard className="h-4 w-4 text-slate-400" />
                   {t.orders.payment}
                 </span>
-                <span className="font-semibold text-brand-ink">
-                  {order.payment_method === 'online' ? t.cart.payOnline : t.cart.payAtPickup}
-                </span>
+                <span className="font-semibold text-brand-ink">{payMeta.full}</span>
               </div>
-              {order.payment_method === 'online' &&
+              {ONLINE_PAYMENTS_ENABLED &&
+                order.payment_method === 'online' &&
                 order.payment_status !== 'paid' &&
                 order.status !== 'cancelled' && (
                   <Button

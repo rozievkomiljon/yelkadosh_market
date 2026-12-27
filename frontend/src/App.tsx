@@ -7,6 +7,7 @@ import { AuthProvider } from './lib/auth';
 import { CartProvider } from './lib/cart';
 import { ToastContainer } from './components/ui';
 import { AuthModal, CartDrawer, Footer, Header } from './components/domain';
+import { StickyMobileCartBar } from './components/domain/StickyMobileCartBar';
 import { HomePage } from './pages/HomePage';
 import { CatalogPage } from './pages/CatalogPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
@@ -59,6 +60,7 @@ const AppShell: React.FC = () => {
         </Routes>
       </main>
       <Footer />
+      <StickyMobileCartBar />
       <CartDrawer />
       <AuthModal />
       <ToastContainer />
