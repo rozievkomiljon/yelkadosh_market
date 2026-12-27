@@ -223,7 +223,7 @@ def create_pos_sale(
         with transaction.atomic():
             if clean_idem:
                 existing = (
-                    PosSale.objects.select_for_update()
+                    PosSale.objects.select_for_update(of=("self",))
                     .filter(idempotency_key=clean_idem)
                     .select_related("cashier", "discount_override_by", "refunded_by")
                     .prefetch_related("items", "payments")
@@ -506,7 +506,7 @@ def refund_pos_sale(*, sale_code: str, actor, owner_pin: str = "", reason: str =
 
     with transaction.atomic():
         sale = (
-            PosSale.objects.select_for_update()
+            PosSale.objects.select_for_update(of=("self",))
             .select_related("shift", "cashier")
             .prefetch_related("payments")
             .filter(code=normalized_code)

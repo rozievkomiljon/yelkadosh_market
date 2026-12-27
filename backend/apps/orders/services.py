@@ -144,7 +144,7 @@ def create_order(
         with transaction.atomic():
             if clean_idem:
                 existing = (
-                    Order.objects.select_for_update()
+                    Order.objects.select_for_update(of=("self",))
                     .filter(idempotency_key=clean_idem)
                     .select_related("pickup_slot")
                     .prefetch_related("items__product")
@@ -330,7 +330,7 @@ def transition_order_status(
 
     with transaction.atomic():
         order = (
-            Order.objects.select_for_update()
+            Order.objects.select_for_update(of=("self",))
             .select_related("pickup_slot", "user")
             .filter(code=normalized_code)
             .first()
