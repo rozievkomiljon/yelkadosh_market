@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     store_instagram: str = Field(default="@yelkadosh_market_", alias="STORE_INSTAGRAM")
     site_url: str = Field(default="", alias="SITE_URL")
 
+    # Optional AI Sales Assistant (disabled cleanly when absent)
+    ai_bot_enabled: bool = Field(default=False, alias="AI_BOT_ENABLED")
+    llm_provider: str = Field(default="openai", alias="LLM_PROVIDER")
+    llm_api_key: str = Field(default="", alias="LLM_API_KEY")
+    llm_model: str = Field(default="gpt-4o-mini", alias="LLM_MODEL")
+    llm_base_url: str = Field(default="https://api.openai.com/v1", alias="LLM_BASE_URL")
+    llm_timeout_seconds: float = Field(default=8.0, alias="LLM_TIMEOUT_SECONDS")
+
     @field_validator("bot_mode", mode="before")
     @classmethod
     def _normalize_bot_mode(cls, value: Any) -> str:

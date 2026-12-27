@@ -5,20 +5,38 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.analytics.services import get_owner_today_summary
+from apps.analytics.services import get_finance_pnl, get_owner_today_summary
 from apps.catalog.models import Category, Product
 from apps.catalog.serializers import CategorySerializer, ProductSerializer
 from apps.catalog.services import annotate_products_queryset, apply_product_filters
-from apps.core.exceptions import LocalizedForbidden
+from apps.core.exceptions import LocalizedBadRequest, LocalizedForbidden
 from apps.core.i18n import tr
 from apps.core.permissions import HasInternalServiceKey
 from apps.core.utils import normalize_order_code, normalize_phone
 from apps.loyalty.models import CashbackTransaction
 from apps.loyalty.serializers import CashbackTransactionSerializer
 from apps.loyalty.services import get_cashback_balance
-from apps.orders.models import Order
+from apps.nasiya.services import get_due_and_overdue_accounts
+from apps.orders.models import Order, PickupSlot
 from apps.orders.serializers import OrderSerializer
-from apps.orders.services import transition_order_status
+from apps.orders.services import create_order, transition_order_status
+from apps.pos.models import CashShift
+
+
+def _require_internal_owner(request):
+    raw_tg_id = (request.headers.get("X-Telegram-User-Id") or "").strip()
+    if not raw_tg_id or not raw_tg_id.lstrip("-").isdigit():
+        raise LocalizedForbidden(
+            tr("X-Telegram-User-Id sarlavhasi talab qilinadi.", "Требуется заголовок X-Telegram-User-Id.")
+        )
+    tg_id = int(raw_tg_id)
+    owner_tg_ids = set(getattr(settings, "OWNER_TELEGRAM_IDS", []))
+    actor = User.objects.filter(telegram_id=tg_id, role=User.Role.OWNER, is_active=True).first()
+    if not actor and tg_id not in owner_tg_ids:
+        raise LocalizedForbidden(
+            tr("Faqat do'kon egasi uchun ruxsat etilgan.", "Доступ разрешён только владельцу магазина.")
+        )
+    return tg_id, actor
 
 
 class InternalBotLinkView(APIView):
@@ -209,3 +227,113 @@ class InternalBotOwnerTodayView(APIView):
 
     def get(self, request):
         return Response(get_owner_today_summary())
+
+
+class InternalBotOrderDraftView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalServiceKey]
+
+    def post(self, request):
+        items = request.data.get("items") or []
+        if not isinstance(items, list) or not items:
+            raise LocalizedBadRequest(tr("Savat bo'sh.", "Корзина пуста."))
+
+        customer_name = (request.data.get("customer_name") or "").strip() or "Telegram mijoz"
+        customer_phone = (request.data.get("customer_phone") or "").strip()
+        if not customer_phone:
+            raise LocalizedBadRequest(tr("Telefon raqami talab qilinadi.", "Требуется номер телефона."))
+
+        slot_id = request.data.get("pickup_slot_id")
+        if not slot_id:
+            slot = PickupSlot.objects.filter(is_active=True).order_by("-is_express", "start_time", "id").first()
+            if not slot:
+                raise LocalizedBadRequest(tr("Faol pickup slot topilmadi.", "Нет активного слота самовывоза."))
+            slot_id = slot.id
+
+        raw_tg_id = (request.headers.get("X-Telegram-User-Id") or "").strip()
+        linked_user = None
+        if raw_tg_id and raw_tg_id.lstrip("-").isdigit():
+            linked_user = User.objects.filter(telegram_id=int(raw_tg_id)).first()
+
+        idem_key = (request.headers.get("Idempotency-Key") or request.data.get("idempotency_key") or "").strip() or None
+        order, created = create_order(
+            items=items,
+            pickup_slot_id=int(slot_id),
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            payment_method=Order.PaymentMethod.PICKUP,
+            note=(request.data.get("note") or "Telegram AI bot buyurtma").strip(),
+            user=linked_user,
+            idempotency_key=idem_key,
+        )
+        if raw_tg_id and raw_tg_id.lstrip("-").isdigit() and not order.telegram_chat_id:
+            order.telegram_chat_id = int(raw_tg_id)
+            order.telegram_subscribed = True
+            order.save(update_fields=["telegram_chat_id", "telegram_subscribed", "updated_at"])
+
+        return Response(
+            OrderSerializer(order).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class InternalBotOwnerShiftView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalServiceKey]
+
+    def get(self, request):
+        _require_internal_owner(request)
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        open_shifts = CashShift.objects.select_related("cashier").filter(status=CashShift.Status.OPEN)
+        closed_today = CashShift.objects.select_related("cashier").filter(
+            status=CashShift.Status.CLOSED,
+            closed_at__date=today,
+        )
+        return Response(
+            {
+                "date": today.isoformat(),
+                "open_shifts": [
+                    {
+                        "id": s.id,
+                        "cashier_name": s.cashier.full_name or s.cashier.phone,
+                        "opening_cash": int(s.opening_cash),
+                        "cash_sales_total": int(s.cash_sales_total),
+                        "card_sales_total": int(s.card_sales_total),
+                        "nasiya_sales_total": int(s.nasiya_sales_total),
+                        "expected_cash": s.compute_expected_cash(),
+                        "opened_at": s.opened_at.isoformat(),
+                    }
+                    for s in open_shifts
+                ],
+                "closed_today": [
+                    {
+                        "id": s.id,
+                        "cashier_name": s.cashier.full_name or s.cashier.phone,
+                        "expected_cash": int(s.expected_cash),
+                        "actual_cash": int(s.actual_cash or 0),
+                        "discrepancy": int(s.discrepancy),
+                    }
+                    for s in closed_today
+                ],
+            }
+        )
+
+
+class InternalBotOwnerNasiyaView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalServiceKey]
+
+    def get(self, request):
+        _require_internal_owner(request)
+        return Response(get_due_and_overdue_accounts())
+
+
+class InternalBotOwnerProfitView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalServiceKey]
+
+    def get(self, request):
+        _require_internal_owner(request)
+        return Response(get_finance_pnl(range_key="today"))

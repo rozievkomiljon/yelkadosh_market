@@ -75,4 +75,11 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on pushes/PRs to `main` and `fe
 2. Confirm picking card arrives in `STAFF_GROUP_CHAT_ID` and matches `/admin` Kanban (`received`).
 3. Tap `Yig'ishni boshlash` → `Tayyor deb belgilash` → `Topshirildi` (verify customer Telegram alert & `3%` cashback credit).
 4. Apply a `-25%` quick discount in `/admin` Owner Dashboard with a mandatory reason and confirm `AuditLog` shows `old_value → new_value`.
-5. Run `/today` as owner in Telegram and confirm live KPI parity with `/admin`.
+5. Run `/today`, `/shift`, `/nasiya`, and `/profit` as owner in Telegram and confirm live KPI parity with `/admin`.
+6. Configure Owner POS override PIN via `POST /api/v1/owner/pos-pin/` before opening live cashier shifts.
+7. Set `CLICK_*` / `PAYME_*` merchant secrets (keep `PAYMENT_SANDBOX=false` in production) and register webhook URLs:
+   - Click: `https://<domain>/api/v1/payments/click/webhook/`
+   - Payme: `https://<domain>/api/v1/payments/payme/webhook/`
+8. Celery Beat schedule (`Asia/Tashkent`): `08:00` expiring & low-stock scanners, `09:00` nasiya due/overdue reminders, `23:05` nightly P&L digest.
+9. Thermal printing from `/pos`: choose `58mm` or `80mm` width in the receipt modal and disable browser headers/footers in print dialog.
+10. AI Sales Mode (optional): set `AI_BOT_ENABLED=true` and `LLM_API_KEY`; leave disabled or empty for deterministic catalog keyword search.
