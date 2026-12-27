@@ -89,6 +89,11 @@ export const AdminPage: React.FC = () => {
   const [cancelReason, setCancelReason] = useState('');
   const [discountItem, setDiscountItem] = useState<AlertItem | null>(null);
   const [discountReason, setDiscountReason] = useState(t.admin.quickDiscountDefaultReason);
+  const [handoverOrder, setHandoverOrder] = useState<Order | null>(null);
+  const [settlementMethod, setSettlementMethod] = useState<'cash' | 'card' | 'nasiya'>('cash');
+  const [handoverAccountId, setHandoverAccountId] = useState<string>('');
+  const [handoverPin, setHandoverPin] = useState('');
+  const [handoverNote, setHandoverNote] = useState('');
   const [transitioningCode, setTransitioningCode] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -128,25 +133,41 @@ export const AdminPage: React.FC = () => {
     enabled: isOwner && tab === 'dashboard',
   });
 
+  const { data: handoverAccounts = [] } = useQuery({
+    queryKey: ['handover-nasiya-accounts'],
+    queryFn: () => api.getNasiyaAccounts(),
+    enabled: isStaff && Boolean(handoverOrder) && settlementMethod === 'nasiya',
+  });
+
+  const selectedHandoverAccount =
+    handoverAccounts.find((a) => String(a.id) === handoverAccountId) || null;
+
   const transitionMutation = useMutation({
     mutationFn: ({
       code,
       targetStatus,
       reason,
+      settlement,
     }: {
       code: string;
       targetStatus: OrderStatus;
       reason?: string;
+      settlement?: { settlement_method: 'cash' | 'card' | 'nasiya'; credit_account_id?: number; owner_pin?: string };
     }) => {
       setTransitioningCode(code);
-      return api.transitionOrder(code, targetStatus, reason);
+      return api.transitionOrder(code, targetStatus, reason, settlement);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-audit-logs'] });
+      void queryClient.invalidateQueries({ queryKey: ['nasiya-accounts'] });
+      void queryClient.invalidateQueries({ queryKey: ['nasiya-accounts-summary'] });
       setCancelOrder(null);
       setCancelReason('');
+      setHandoverOrder(null);
+      setHandoverPin('');
+      setHandoverNote('');
       showToast(t.admin.statusUpdated, 'success');
     },
     onError: (err) => showToast(err instanceof ApiError ? err.message : t.common.errorGeneric, 'error'),
@@ -686,12 +707,27 @@ export const AdminPage: React.FC = () => {
                                     fullWidth
                                     isLoading={isCardBusy}
                                     disabled={transitionMutation.isPending && !isCardBusy}
-                                    onClick={() =>
+                                    onClick={() => {
+                                      if (col.nextStatus === 'completed') {
+                                        const defMethod =
+                                          order.payment_method === 'card' ||
+                                          order.payment_method === 'nasiya'
+                                            ? order.payment_method
+                                            : 'cash';
+                                        setSettlementMethod(defMethod);
+                                        setHandoverAccountId(
+                                          order.credit_account ? String(order.credit_account) : '',
+                                        );
+                                        setHandoverPin('');
+                                        setHandoverNote('');
+                                        setHandoverOrder(order);
+                                        return;
+                                      }
                                       transitionMutation.mutate({
                                         code: order.code,
                                         targetStatus: col.nextStatus!,
-                                      })
-                                    }
+                                      });
+                                    }}
                                   >
                                     {actionLabel(col.status)}
                                   </Button>
@@ -1177,6 +1213,136 @@ export const AdminPage: React.FC = () => {
             />
           </div>
         </div>
+      </Modal>
+
+      {/* Handover Settlement Modal (Naqd / Karta / Nasiya) */}
+      <Modal
+        open={Boolean(handoverOrder)}
+        onClose={() => setHandoverOrder(null)}
+        title={
+          handoverOrder
+            ? `${locale === 'ru' ? 'Выдача заказа' : 'Buyurtmani topshirish'} ${handoverOrder.code}`
+            : ''
+        }
+        footer={
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setHandoverOrder(null)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              disabled={
+                !handoverOrder ||
+                (settlementMethod === 'nasiya' && !handoverAccountId)
+              }
+              isLoading={transitionMutation.isPending}
+              onClick={() => {
+                if (!handoverOrder) return;
+                transitionMutation.mutate({
+                  code: handoverOrder.code,
+                  targetStatus: 'completed',
+                  reason: handoverNote.trim() || undefined,
+                  settlement: {
+                    settlement_method: settlementMethod,
+                    credit_account_id:
+                      settlementMethod === 'nasiya' && handoverAccountId
+                        ? Number(handoverAccountId)
+                        : undefined,
+                    owner_pin:
+                      settlementMethod === 'nasiya' && handoverPin.trim()
+                        ? handoverPin.trim()
+                        : undefined,
+                  },
+                });
+              }}
+            >
+              {locale === 'ru' ? 'Подтвердить выдачу' : 'Topshirishni tasdiqlash'}
+            </Button>
+          </div>
+        }
+      >
+        {handoverOrder && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-slate-50 p-3 text-sm tabular-nums">
+              <p className="font-bold text-brand-ink">{handoverOrder.customer_name}</p>
+              <p className="text-xs text-slate-500">{handoverOrder.customer_phone}</p>
+              <p className="mt-1 font-display text-xl font-extrabold text-brand-ink">
+                {formatSom(handoverOrder.total, locale)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['cash', locale === 'ru' ? 'Наличные' : 'Naqd oldim'],
+                  ['card', locale === 'ru' ? 'Карта' : 'Karta'],
+                  ['nasiya', locale === 'ru' ? 'Насие (долг)' : 'Nasiya (qarzga)'],
+                ] as const
+              ).map(([method, label]) => (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setSettlementMethod(method)}
+                  className={`min-h-[48px] rounded-xl border px-2 text-xs font-bold transition-all ${
+                    settlementMethod === method
+                      ? method === 'nasiya'
+                        ? 'border-brand-amber bg-brand-amber-soft text-amber-950 ring-1 ring-brand-amber'
+                        : 'border-brand-green bg-brand-green-soft text-emerald-900 ring-1 ring-brand-green'
+                      : 'border-brand-border bg-white text-brand-body hover:bg-slate-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {settlementMethod === 'nasiya' && (
+              <div className="space-y-2.5 rounded-xl border border-amber-200 bg-brand-amber-soft/60 p-3">
+                <label className="block text-xs font-semibold text-amber-950">
+                  {locale === 'ru' ? 'Выберите счёт должника' : 'Qarzdor mijozni tanlang'}
+                </label>
+                <select
+                  value={handoverAccountId}
+                  onChange={(e) => setHandoverAccountId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-amber-300 bg-white px-3 text-sm"
+                >
+                  <option value="">—</option>
+                  {handoverAccounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.customer_name} ({acc.phone}) — Qarz: {formatSom(acc.balance, locale)} / Limit:{' '}
+                      {formatSom(acc.credit_limit, locale)}
+                    </option>
+                  ))}
+                </select>
+                {selectedHandoverAccount &&
+                  selectedHandoverAccount.balance + handoverOrder.total >
+                    selectedHandoverAccount.credit_limit && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold text-red-700">
+                        {locale === 'ru'
+                          ? 'Лимит превышен! Нужен PIN владельца.'
+                          : 'Limit oshmoqda! Egasi PIN kodi kerak.'}
+                      </p>
+                      <input
+                        type="password"
+                        placeholder={t.pos.ownerPinLabel}
+                        value={handoverPin}
+                        onChange={(e) => setHandoverPin(e.target.value)}
+                        className="min-h-[44px] w-full rounded-xl border border-red-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                  )}
+              </div>
+            )}
+
+            <input
+              type="text"
+              placeholder={locale === 'ru' ? 'Комментарий (необязательно)' : 'Izoh (ixtiyoriy)'}
+              value={handoverNote}
+              onChange={(e) => setHandoverNote(e.target.value)}
+              className="min-h-[44px] w-full rounded-xl border border-brand-border px-3 text-sm"
+            />
+          </div>
+        )}
       </Modal>
     </div>
   );
