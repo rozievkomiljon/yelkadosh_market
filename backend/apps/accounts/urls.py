@@ -8,6 +8,7 @@ from .views import (
     MeFavoritesListView,
     MeFavoriteToggleView,
     MeOrdersView,
+    MeTopItemsView,
     MeView,
     OTPRequestView,
     OTPVerifyView,
@@ -26,4 +27,5 @@ urlpatterns = [
     path("me/favorites/", MeFavoritesListView.as_view(), name="me-favorites"),
     path("me/favorites/<int:product_id>/", MeFavoriteToggleView.as_view(), name="me-favorite-toggle"),
     path("me/orders/", MeOrdersView.as_view(), name="me-orders"),
+    path("accounts/top-items/", MeTopItemsView.as_view(), name="accounts-top-items"),
 ]

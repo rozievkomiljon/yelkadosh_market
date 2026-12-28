@@ -32,6 +32,7 @@ import type {
   ProductRequestCreatePayload,
   ProductRequestCreateResult,
   ProductRequestStatus,
+  TopItemsResult,
   PromoValidationRequest,
   PromoValidationResponse,
   ReorderResult,
@@ -965,6 +966,17 @@ export const api = {
     payload: { status: ProductRequestStatus; reason?: string },
   ): Promise<ProductRequest> {
     return request<ProductRequest>(`/admin/product-requests/${id}/`, { method: 'PATCH', body: payload });
+  },
+
+  // One-tap "Haftalik savatim" — most-ordered in-stock items (falls back to popular essentials)
+  async getTopItems(): Promise<TopItemsResult> {
+    const data = await request<Record<string, unknown>>('/accounts/top-items/');
+    const rawResults = Array.isArray(data.results) ? data.results : [];
+    return {
+      count: Number(data.count ?? rawResults.length),
+      is_fallback: Boolean(data.is_fallback),
+      results: rawResults.map((r) => normalizeProduct(r as Record<string, unknown>)),
+    };
   },
 };
 

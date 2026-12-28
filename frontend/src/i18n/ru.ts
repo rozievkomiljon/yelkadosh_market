@@ -410,6 +410,14 @@ export const ru: TranslationSchema = {
     customerLabel: 'Клиент',
     noContact: 'Контакты не оставлены',
   },
+  weeklyCart: {
+    title: 'Быстрый повторный заказ',
+    subtitlePersonal: 'Моя недельная корзина — товары, которые вы часто заказываете',
+    subtitlePopular: 'Популярные товары — в корзину одним нажатием',
+    addAllBtn: 'Всё в корзину',
+    addedAll: 'Недельная корзина добавлена',
+    addedOne: 'добавлено в корзину',
+  },
   banners: {
     title: 'Баннеры главной страницы',
     subtitle: 'Слайды hero-карусели, расписание акций и загрузка WebP-изображений',
@@ -536,6 +544,12 @@ export const ru: TranslationSchema = {
     discountCapNote: 'Для скидки выше 10% требуется PIN-код владельца',
     selectCreditAccount: 'Выберите клиента насие',
     backToAdmin: 'Админ панель',
+    offlineQueue: 'Офлайн очередь',
+    offlineQueueCount: 'шт',
+    offlineSyncNow: 'Синхронизировать',
+    offlineQueued: 'Нет интернета — продажа сохранена в офлайн очередь',
+    offlineSynced: 'Синхронизировано (продаж)',
+    offlineStillOffline: 'Интернета всё ещё нет — очередь сохранена',
   },
   nasiya: {
     title: 'Книга насие',

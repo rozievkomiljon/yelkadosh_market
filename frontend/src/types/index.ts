@@ -118,6 +118,12 @@ export interface ProductRequestCreateResult {
   detail: string;
 }
 
+export interface TopItemsResult {
+  count: number;
+  is_fallback: boolean;
+  results: Product[];
+}
+
 export interface User {
   id: number;
   phone: string;

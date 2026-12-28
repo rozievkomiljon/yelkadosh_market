@@ -408,6 +408,14 @@ export const uz = {
     customerLabel: 'Mijoz',
     noContact: "Kontakt qoldirilmagan",
   },
+  weeklyCart: {
+    title: 'Tez qayta band qilish',
+    subtitlePersonal: "Haftalik savatim — ko'p buyurtma qilgan mahsulotlaringiz",
+    subtitlePopular: "Ommabop mahsulotlar — bir bosishda savatga",
+    addAllBtn: 'Barchasini savatga',
+    addedAll: "Haftalik savat savatga qo'shildi",
+    addedOne: "savatga qo'shildi",
+  },
   banners: {
     title: 'Bosh sahifa bannerlari',
     subtitle: 'Hero karusel slaydlari, muddatli aksiyalar va WebP rasm yuklash',
@@ -534,6 +542,12 @@ export const uz = {
     discountCapNote: '10% dan yuqori chegirma uchun egasi PIN kodi talab qilinadi',
     selectCreditAccount: 'Nasiya mijozini tanlang',
     backToAdmin: 'Admin panel',
+    offlineQueue: 'Oflayn navbat',
+    offlineQueueCount: 'ta',
+    offlineSyncNow: 'Hozir sinxronlash',
+    offlineQueued: "Internet yo'q — sotuv oflayn navbatga saqlandi",
+    offlineSynced: 'Sinxronlandi (sotuvlar)',
+    offlineStillOffline: "Internet hali yo'q — navbat saqlanib turibdi",
   },
   nasiya: {
     title: 'Nasiya daftari',

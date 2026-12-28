@@ -21,7 +21,7 @@ import { useToast } from '../lib/toast';
 import { api, ApiError } from '../lib/api';
 import { formatDateTimeUz, formatSom } from '../lib/format';
 import { Badge, Button, QrCard, Skeleton } from '../components/ui';
-import { LanguageSwitcher, ProductCard } from '../components/domain';
+import { LanguageSwitcher, ProductCard, WeeklyCartStrip } from '../components/domain';
 
 type ProfileTab = 'active' | 'history' | 'cashback' | 'favorites' | 'settings';
 
@@ -210,6 +210,9 @@ export const ProfilePage: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* One-tap weekly reorder strip */}
+      <WeeklyCartStrip />
 
       {/* Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">

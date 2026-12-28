@@ -24,6 +24,7 @@ import {
   ProductCard,
   ProductDetailModal,
   QuickTilesStrip,
+  WeeklyCartStrip,
 } from '../components/domain';
 
 export const HomePage: React.FC = () => {
@@ -168,6 +169,9 @@ export const HomePage: React.FC = () => {
           <QuickTilesStrip />
         </div>
       )}
+
+      {/* One-tap weekly reorder strip (authenticated customers) */}
+      <WeeklyCartStrip />
 
       {/* How it works */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
