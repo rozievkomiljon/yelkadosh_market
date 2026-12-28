@@ -90,6 +90,34 @@ export interface BundlePayload {
   reason?: string;
 }
 
+export type ProductRequestStatus = 'new' | 'ordered' | 'stocked';
+
+export interface ProductRequest {
+  id: number;
+  query_text: string;
+  customer_phone: string;
+  customer_name: string;
+  status: ProductRequestStatus;
+  count: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ProductRequestCreatePayload {
+  query_text: string;
+  customer_phone?: string;
+  customer_name?: string;
+}
+
+export interface ProductRequestCreateResult {
+  id: number;
+  query_text: string;
+  count: number;
+  status: ProductRequestStatus;
+  created: boolean;
+  detail: string;
+}
+
 export interface User {
   id: number;
   phone: string;

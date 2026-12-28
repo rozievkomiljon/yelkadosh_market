@@ -8,6 +8,8 @@ from .views import (
     AdminBundleListCreateView,
     AdminProductImageUploadView,
     AdminProductQuickDiscountView,
+    AdminProductRequestDetailView,
+    AdminProductRequestListView,
     AdminProductUpdateView,
     AdminStockBatchCreateView,
     BannerListView,
@@ -16,6 +18,7 @@ from .views import (
     ProductBarcodeLookupView,
     ProductDetailView,
     ProductListView,
+    ProductRequestCreateView,
 )
 
 urlpatterns = [
@@ -23,6 +26,9 @@ urlpatterns = [
     path("bundles/", BundleListView.as_view(), name="bundle-list"),
     path("admin/bundles/", AdminBundleListCreateView.as_view(), name="admin-bundle-list-create"),
     path("admin/bundles/<int:pk>/", AdminBundleDetailView.as_view(), name="admin-bundle-detail"),
+    path("product-requests/", ProductRequestCreateView.as_view(), name="product-request-create"),
+    path("admin/product-requests/", AdminProductRequestListView.as_view(), name="admin-product-request-list"),
+    path("admin/product-requests/<int:pk>/", AdminProductRequestDetailView.as_view(), name="admin-product-request-detail"),
     path("categories/", CategoryListView.as_view(), name="category-list"),
     path("products/", ProductListView.as_view(), name="product-list"),
     path("products/barcode/<str:barcode>/", ProductBarcodeLookupView.as_view(), name="product-barcode-lookup"),

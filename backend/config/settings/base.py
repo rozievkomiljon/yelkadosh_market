@@ -172,6 +172,7 @@ REST_FRAMEWORK = {
         "promo_validate": os.getenv("THROTTLE_PROMO_RATE", "20/min"),
         "order_create": os.getenv("THROTTLE_ORDER_CREATE_RATE", "20/min"),
         "payment_webhook": os.getenv("THROTTLE_WEBHOOK_RATE", "120/min"),
+        "product_request": os.getenv("THROTTLE_PRODUCT_REQUEST_RATE", "5/min"),
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "apps.core.exceptions.localized_exception_handler",

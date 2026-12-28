@@ -232,6 +232,31 @@ class BundleItem(models.Model):
         return f"{self.bundle_id}:{self.product_id} x{self.quantity}"
 
 
+class ProductRequest(models.Model):
+    """Customer demand for a product not found in the catalog ("Topilmagan tovarni so'rash")."""
+
+    class Status(models.TextChoices):
+        NEW = "new", "Yangi"
+        ORDERED = "ordered", "Buyurtma qilindi"
+        STOCKED = "stocked", "Keltirildi"
+
+    query_text = models.CharField(max_length=200)
+    query_normalized = models.CharField(max_length=200, db_index=True)
+    customer_phone = models.CharField(max_length=32, blank=True, default="")
+    customer_name = models.CharField(max_length=150, blank=True, default="")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.NEW, db_index=True)
+    count = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "catalog_product_requests"
+        ordering = ["-count", "-created_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"{self.query_text} (x{self.count}, {self.status})"
+
+
 from django.db.models.signals import post_delete, post_save  # noqa: E402
 from django.dispatch import receiver  # noqa: E402
 

@@ -28,6 +28,7 @@ SUPPORTED_EVENTS = frozenset(
         "nightly_digest",
         "nasiya_digest",
         "nasiya_reminder",
+        "product_request",
     }
 )
 
@@ -434,6 +435,37 @@ def format_nasiya_reminder(payload: dict[str, Any], lang: str = "uz") -> str:
     return f"🔔 Yelkadosh Market eslatmasi\nHurmatli {name}, nasiya to'lovi summasi: <b>{bal}</b> (muddat: {due})."
 
 
+def format_product_request(payload: dict[str, Any], lang: str = "uz") -> str:
+    """Concise owner alert for a customer product request (demand capture)."""
+    query = escape_html(payload.get("query_text") or "—")
+    name = escape_html(payload.get("customer_name") or "")
+    phone = escape_html(payload.get("customer_phone") or "")
+    count = int(payload.get("count", 1) or 1)
+
+    if lang == "ru":
+        lines = [
+            "🛒 <b>Новый запрос товара</b>",
+            f"Товар: <b>{query}</b>",
+        ]
+        if name:
+            lines.append(f"Клиент: {name}")
+        if phone:
+            lines.append(f"Телефон: <code>{phone}</code>")
+        lines.append(f"Запросов: <b>{count}</b>")
+        return "\n".join(lines)
+
+    lines = [
+        "🛒 <b>Yangi tovar so'rovi</b>",
+        f"Tovar: <b>{query}</b>",
+    ]
+    if name:
+        lines.append(f"Mijoz: {name}")
+    if phone:
+        lines.append(f"Telefon: <code>{phone}</code>")
+    lines.append(f"So'rovlar soni: <b>{count}</b>")
+    return "\n".join(lines)
+
+
 async def _send_safe(
     bot: Bot,
     chat_id: int,
@@ -591,6 +623,17 @@ async def dispatch_event(
         text = format_nasiya_reminder(payload, lang=str(cust_lang))
         ok = await _send_safe(bot, target_id, text)
         return {"event": event, "sent": int(ok), "failed": int(not ok), "skipped": False}
+
+    if event == "product_request":
+        text = format_product_request(payload, lang=lang)
+        recipients = _unique_chat_ids(list(settings.owner_telegram_ids))
+        if not recipients:
+            return {"event": event, "sent": 0, "failed": 0, "skipped": True}
+        for cid in recipients:
+            ok = await _send_safe(bot, cid, text)
+            sent += int(ok)
+            failed += int(not ok)
+        return {"event": event, "sent": sent, "failed": failed, "skipped": False}
 
     raise ValueError(f"Unsupported event type: {event_type}")
 

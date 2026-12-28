@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from apps.core.i18n import tr
 
-from .models import Banner, Bundle, BundleItem, Category, Product, StockBatch
+from .models import Banner, Bundle, BundleItem, Category, Product, ProductRequest, StockBatch
 
 HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -373,3 +373,54 @@ class BundleWriteSerializer(serializers.Serializer):
                 )
             invalidate_bundles_cache()
         return instance
+
+
+class ProductRequestCreateSerializer(serializers.Serializer):
+    query_text = serializers.CharField(max_length=200)
+    customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=32, default="")
+    customer_name = serializers.CharField(required=False, allow_blank=True, max_length=150, default="")
+
+    def validate_query_text(self, value: str) -> str:
+        # Strip control characters and collapse whitespace to keep alerts & grouping clean.
+        cleaned = re.sub(r"[\x00-\x1f\x7f]", " ", value or "")
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if len(cleaned) < 2:
+            raise serializers.ValidationError(
+                tr("Kamida 2 ta belgi kiriting.", "Введите хотя бы 2 символа.")
+            )
+        return cleaned[:200]
+
+    def validate_customer_phone(self, value: str) -> str:
+        from apps.core.utils import normalize_phone
+
+        clean = (value or "").strip()
+        return normalize_phone(clean) if clean else ""
+
+
+class ProductRequestAdminSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProductRequest
+        fields = (
+            "id",
+            "query_text",
+            "customer_phone",
+            "customer_name",
+            "status",
+            "count",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "query_text",
+            "customer_phone",
+            "customer_name",
+            "count",
+            "created_at",
+            "updated_at",
+        )
+
+
+class ProductRequestStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=ProductRequest.Status.choices)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")

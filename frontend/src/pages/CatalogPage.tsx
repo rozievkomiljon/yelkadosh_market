@@ -9,7 +9,7 @@ import { usePageMeta } from '../lib/seo';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { Button, ProductCardSkeleton } from '../components/ui';
-import { ProductCard, ProductDetailModal } from '../components/domain';
+import { ProductCard, ProductDetailModal, ProductRequestCard } from '../components/domain';
 
 export const CatalogPage: React.FC = () => {
   const { t, pick } = useI18n();
@@ -331,18 +331,35 @@ export const CatalogPage: React.FC = () => {
           ))}
         </div>
       ) : products.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-            <Search className="h-7 w-7" />
+        debouncedSearch ? (
+          <div className="space-y-4">
+            <ProductRequestCard initialQuery={debouncedSearch} />
+            {hasFilters && (
+              <div className="text-center">
+                <Button
+                  variant="ghost"
+                  onClick={handleReset}
+                  leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                >
+                  {t.catalog.resetFilters}
+                </Button>
+              </div>
+            )}
           </div>
-          <h2 className="font-display text-lg font-bold text-brand-ink">{t.catalog.emptyTitle}</h2>
-          <p className="mt-1.5 text-sm text-brand-body">{t.catalog.emptyDesc}</p>
-          {hasFilters && (
-            <Button className="mt-5" variant="outline" onClick={handleReset}>
-              {t.catalog.resetFilters}
-            </Button>
-          )}
-        </div>
+        ) : (
+          <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <Search className="h-7 w-7" />
+            </div>
+            <h2 className="font-display text-lg font-bold text-brand-ink">{t.catalog.emptyTitle}</h2>
+            <p className="mt-1.5 text-sm text-brand-body">{t.catalog.emptyDesc}</p>
+            {hasFilters && (
+              <Button className="mt-5" variant="outline" onClick={handleReset}>
+                {t.catalog.resetFilters}
+              </Button>
+            )}
+          </div>
+        )
       ) : (
         <div className="grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
           {products.map((product) => (

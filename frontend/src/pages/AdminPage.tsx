@@ -16,6 +16,7 @@ import {
   Clock,
   Gift,
   Image as ImageIcon,
+  Inbox,
   Kanban,
   Package,
   Phone,
@@ -52,8 +53,9 @@ import { NasiyaTab } from '../components/admin/NasiyaTab';
 import { FinancePnlPanel } from '../components/admin/FinancePnlPanel';
 import { BannersTab } from '../components/admin/BannersTab';
 import { BundlesTab } from '../components/admin/BundlesTab';
+import { RequestsTab } from '../components/admin/RequestsTab';
 
-type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'banners' | 'bundles' | 'dashboard';
+type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'banners' | 'bundles' | 'requests' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
 type OrderQuickFilter = 'all' | 'today' | 'tomorrow' | 'ready' | 'cash' | 'nasiya';
 
@@ -377,6 +379,18 @@ export const AdminPage: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => setTab('requests')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
+              tab === 'requests'
+                ? 'bg-brand-ink text-white'
+                : 'text-brand-body hover:text-brand-ink'
+            }`}
+          >
+            <Inbox className="h-4 w-4" />
+            <span>{t.admin.tabRequests}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('procurement')}
             className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
               tab === 'procurement'
@@ -421,6 +435,9 @@ export const AdminPage: React.FC = () => {
 
       {/* Tab: Bundles (Tayyor to'plamlar) */}
       {tab === 'bundles' && <BundlesTab />}
+
+      {/* Tab: Product Requests (Talablar) */}
+      {tab === 'requests' && <RequestsTab />}
 
       {/* Tab: Procurement (Kirim) */}
       {tab === 'procurement' && <ProcurementTab />}

@@ -10,3 +10,4 @@ export { Footer } from './Footer';
 export { HeroBannerCarousel } from './HeroBannerCarousel';
 export { QuickTilesStrip } from './QuickTilesStrip';
 export { BundlesSection } from './BundlesSection';
+export { ProductRequestCard } from './ProductRequestCard';

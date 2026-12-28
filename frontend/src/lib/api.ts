@@ -28,6 +28,10 @@ import type {
   PosTenderMethod,
   Product,
   ProductQueryParams,
+  ProductRequest,
+  ProductRequestCreatePayload,
+  ProductRequestCreateResult,
+  ProductRequestStatus,
   PromoValidationRequest,
   PromoValidationResponse,
   ReorderResult,
@@ -941,6 +945,26 @@ export const api = {
   },
   deleteBundle(id: number): Promise<void> {
     return request<void>(`/admin/bundles/${id}/`, { method: 'DELETE' });
+  },
+
+  // Product requests (Topilmagan tovarni so'rash) — public submit + admin tracking
+  createProductRequest(payload: ProductRequestCreatePayload): Promise<ProductRequestCreateResult> {
+    return request<ProductRequestCreateResult>('/product-requests/', {
+      method: 'POST',
+      body: payload,
+      auth: false,
+    });
+  },
+  async getAdminProductRequests(status?: ProductRequestStatus | ''): Promise<ProductRequest[]> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    const data = await request<unknown>(`/admin/product-requests/${qs}`);
+    return unwrapList<ProductRequest>(data);
+  },
+  updateProductRequest(
+    id: number,
+    payload: { status: ProductRequestStatus; reason?: string },
+  ): Promise<ProductRequest> {
+    return request<ProductRequest>(`/admin/product-requests/${id}/`, { method: 'PATCH', body: payload });
   },
 };
 
