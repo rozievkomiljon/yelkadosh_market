@@ -4,6 +4,7 @@ import { Check, Copy, Flame, Tag, Zap } from 'lucide-react';
 import type { Product } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useToast } from '../lib/toast';
 import { Badge, ProductCardSkeleton } from '../components/ui';
 import { ProductCard, ProductDetailModal } from '../components/domain';
@@ -35,6 +36,7 @@ function useWeeklyCountdown(): { days: number; hours: number; mins: number; secs
 
 export const PromosPage: React.FC = () => {
   const { t } = useI18n();
+  usePageMeta(`${t.seo.promosTitle} — ${t.brand.name}`, t.seo.promosDescription);
   const { showToast } = useToast();
   const countdown = useWeeklyCountdown();
   const [copied, setCopied] = useState(false);

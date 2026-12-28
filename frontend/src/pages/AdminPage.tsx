@@ -44,6 +44,7 @@ import {
   getPickupCountdown,
   getQuickDiscountPreview,
 } from '../lib/format';
+import { usePageMeta } from '../lib/seo';
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
 import { ProcurementTab } from '../components/admin/ProcurementTab';
 import { NasiyaTab } from '../components/admin/NasiyaTab';
@@ -79,6 +80,7 @@ function summarizeAuditDiff(obj?: Record<string, unknown> | null): string {
 export const AdminPage: React.FC = () => {
   const { isAuthenticated, isStaff, isOwner, isLoading: authLoading, openAuthModal } = useAuth();
   const { locale, t, pick } = useI18n();
+  usePageMeta(`${t.seo.adminTitle} — ${t.brand.name}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 

@@ -514,6 +514,26 @@ export const uz = {
     instagramLabel: 'Instagram',
     rights: 'Barcha huquqlar himoyalangan.',
   },
+  seo: {
+    homeTitle: 'Bosh sahifa',
+    homeDescription:
+      "Yelkadosh Market — yangi mahsulotlarni oldindan band qiling va 20–30 daqiqada navbatsiz olib keting. Har xariddan 3% keshbek.",
+    catalogTitle: 'Katalog',
+    catalogDescription:
+      "Yelkadosh Market mahsulotlar katalogi — jonli qoldiq, haqiqiy narxlar va chegirmalar. Oldindan band qiling, navbatsiz olib keting.",
+    promosTitle: 'Aksiyalar',
+    promosDescription:
+      "Haftalik aksiyalar, tezkor sotuv va YELKA10 promokodi bilan qo'shimcha 10% chegirma — Yelkadosh Market.",
+    orderTitle: 'Buyurtma',
+    orderDescription:
+      "Buyurtma holatini jonli kuzating: qabul qilindi, tayyorlanmoqda, olib ketishga tayyor. QR kod bilan navbatsiz olib keting.",
+    profileTitle: 'Shaxsiy kabinet',
+    profileDescription:
+      "Buyurtmalar tarixi, 3% keshbek balansi va saqlangan mahsulotlar — Yelkadosh Market shaxsiy kabineti.",
+    adminTitle: 'Boshqaruv paneli',
+    posTitle: 'Kassa (POS)',
+    productFallbackTitle: 'Mahsulot',
+  },
   designSystem: {
     title: 'Dizayn tizimi',
     subtitle: 'Yelkadosh Market UI tokenlari, komponentlari va interaktiv holatlari',

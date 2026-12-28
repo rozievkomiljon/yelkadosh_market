@@ -18,6 +18,7 @@ import {
 import type { PosSale, PosTenderMethod, Product } from '../types';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useToast } from '../lib/toast';
 import { api, ApiError } from '../lib/api';
 import { formatSom, generateIdempotencyKey } from '../lib/format';
@@ -55,6 +56,7 @@ function loadHeldCarts(): HeldCart[] {
 export const PosPage: React.FC = () => {
   const { isAuthenticated, isStaff, isOwner, isLoading: authLoading, openAuthModal } = useAuth();
   const { locale, t, pick } = useI18n();
+  usePageMeta(`${t.seo.posTitle} — ${t.brand.name}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 

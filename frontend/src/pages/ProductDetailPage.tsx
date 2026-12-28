@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Calendar, Heart, ShoppingCart, Zap } from 'lucide-react';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useCart } from '../lib/cart';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
@@ -32,6 +33,13 @@ export const ProductDetailPage: React.FC = () => {
     queryFn: () => api.getProduct(slug),
     enabled: Boolean(slug),
   });
+
+  usePageMeta(
+    product
+      ? `${pick(product.name_uz, product.name_ru)} — ${t.brand.name}`
+      : `${t.seo.productFallbackTitle} — ${t.brand.name}`,
+    (product && pick(product.description_uz, product.description_ru)) || t.seo.catalogDescription,
+  );
 
   const { data: favorites = [] } = useQuery({
     queryKey: ['favorites'],

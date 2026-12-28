@@ -5,6 +5,7 @@ import { RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { Product, SortOption } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { Button, ProductCardSkeleton } from '../components/ui';
@@ -12,6 +13,7 @@ import { ProductCard, ProductDetailModal } from '../components/domain';
 
 export const CatalogPage: React.FC = () => {
   const { t, pick } = useI18n();
+  usePageMeta(`${t.seo.catalogTitle} — ${t.brand.name}`, t.seo.catalogDescription);
   const { isAuthenticated, openAuthModal } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();

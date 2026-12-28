@@ -516,6 +516,26 @@ export const ru: TranslationSchema = {
     instagramLabel: 'Instagram',
     rights: 'Все права защищены.',
   },
+  seo: {
+    homeTitle: 'Главная',
+    homeDescription:
+      'Yelkadosh Market — бронируйте свежие продукты заранее и забирайте без очереди за 20–30 минут. 3% кешбэк с каждой покупки.',
+    catalogTitle: 'Каталог',
+    catalogDescription:
+      'Каталог товаров Yelkadosh Market — актуальные остатки, честные цены и скидки. Бронируйте заранее, забирайте без очереди.',
+    promosTitle: 'Акции',
+    promosDescription:
+      'Акции недели, быстрая распродажа и дополнительные 10% по промокоду YELKA10 — Yelkadosh Market.',
+    orderTitle: 'Заказ',
+    orderDescription:
+      'Следите за статусом заказа вживую: принят, собирается, готов к выдаче. Забирайте без очереди по QR-коду.',
+    profileTitle: 'Личный кабинет',
+    profileDescription:
+      'История заказов, баланс 3% кешбэка и избранные товары — личный кабинет Yelkadosh Market.',
+    adminTitle: 'Панель управления',
+    posTitle: 'Касса (POS)',
+    productFallbackTitle: 'Товар',
+  },
   designSystem: {
     title: 'Дизайн-система',
     subtitle: 'Токены интерфейса, компоненты и интерактивные состояния Yelkadosh Market',

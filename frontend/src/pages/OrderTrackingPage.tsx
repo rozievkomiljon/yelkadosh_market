@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, ONLINE_PAYMENTS_ENABLED } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useCart } from '../lib/cart';
 import { useToast } from '../lib/toast';
 import {
@@ -56,6 +57,13 @@ export const OrderTrackingPage: React.FC = () => {
       return false;
     },
   });
+
+  usePageMeta(
+    order
+      ? `${t.seo.orderTitle} ${order.code} — ${t.brand.name}`
+      : `${t.seo.orderTitle} — ${t.brand.name}`,
+    t.seo.orderDescription,
+  );
 
   const reorderMutation = useMutation({
     mutationFn: () => api.reorder(code),

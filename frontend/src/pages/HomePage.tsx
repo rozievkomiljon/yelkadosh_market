@@ -16,6 +16,7 @@ import {
 import type { Product } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { Badge, Button, ProductCardSkeleton } from '../components/ui';
 import {
   HeroBannerCarousel,
@@ -26,6 +27,7 @@ import {
 
 export const HomePage: React.FC = () => {
   const { t, pick } = useI18n();
+  usePageMeta(`${t.seo.homeTitle} — ${t.brand.name}`, t.seo.homeDescription);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const botUsername = import.meta.env.VITE_BOT_USERNAME || 'yelkadosh_market_bot';
 
