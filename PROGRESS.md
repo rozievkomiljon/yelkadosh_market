@@ -46,13 +46,22 @@
   - PWA: `manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` va `#16A34A` `theme-color`.
   - `/admin` ichida **Bannerlar** boshqaruv tabi (yaratish, tahrirlash, faol/noaktiv, tartiblash, o'chirish va jonli ko'rinish).
 
+- **Growth & Resilience v2 (PR #6, `feat/growth-resilience-v2`)**:
+  - **1-bosqich — SEO (`2dcaeec`)**: OpenGraph/Twitter previewlar, brendlangan og-cover, dinamik `sitemap.xml` va `robots.txt`, har bir route uchun sarlavhalar.
+  - **2-bosqich — Tayyor to'plamlar (`5d2c718`)**: Bundle kombolari jonli FEFO mavjudligi bilan, 120s kesh, admin CRUD, seed kombolar va storefront bo'limlari.
+  - **3-bosqich — Tovar so'rovlari (`7e80cf0`)**: dedup, throttling, egasi Telegram ogohlantirishi, bo'sh qidiruv formasi va admin kuzatuvi.
+  - **4-bosqich — Haftalik savat & oflayn POS (`a6f5891`)**: `GET /api/v1/accounts/top-items/` (shaxsiy top-buyurtmalar, ommabop fallback, faqat zaxiradagi tovarlar) va `WeeklyCartStrip` bir bosishda savatga; POS oflayn navbati (`localStorage`, Idempotency-Key qayta ishlatiladi, `online` hodisasida avtosinxronlash).
+  - **5-bosqich — Production ops (`3b5f03f`)**: provayder-agnostik SMS adapterlar (`ConsoleSmsAdapter`, `EskizSmsAdapter` stub; `SMS_ENABLED=false` standart), ixtiyoriy Sentry init (`SENTRY_DSN` bo'sh bo'lmasa; `sentry-sdk` o'rnatilmagan bo'lsa ham xavfsiz), `db_backup_restore.sh backup --upload-telegram` (`BACKUP_TELEGRAM_BOT_TOKEN` / `BACKUP_TELEGRAM_CHAT_ID`).
+  - **6-bosqich — To'liq tekshiruv va hujjatlar**: lokal (Docker'siz, SQLite) backend **78/78**, frontend **49/49** (+ `tsc` va production build), bot **33/33** — jami **160** test yashil; `.env.example`, `docs/DEPLOY_NO_DOCKER.md` yangilandi; CI (PostgreSQL 16 + Redis 7) PR #6 da tekshiriladi.
+
 ## Jarayonda
-- Backend test to'plamining yakunlanishi kutilmoqda, so'ng PR #5 ochilib CI tekshiriladi.
+- PR #6 (`feat/growth-resilience-v2` → `main`) ochilib, GitHub Actions CI (Backend PostgreSQL 16 + Redis 7, Frontend, Bot) yashil bo'lishi kutilmoqda.
 
 ## Keyingi qadamlar
-1. `feat/uzum-style-banners-and-perf` branchini GitHub'ga push qilib PR #5 ochish va yashil CI ni tasdiqlash.
-2. Production `.env` sirlarini kiritish (`BOT_TOKEN`, `CLICK_*`, `PAYME_*`, ixtiyoriy `AI_BOT_ENABLED` + `LLM_API_KEY`).
+1. PR #6 ni yashil CI bilan `main` ga merge qilish.
+2. Production `.env` sirlarini kiritish (`BOT_TOKEN`, `CLICK_*`, `PAYME_*`, ixtiyoriy `AI_BOT_ENABLED` + `LLM_API_KEY`, `SENTRY_DSN`, `SMS_ENABLED` + `ESKIZ_*`).
 3. Do'kon egasi uchun POS PIN kodini o'rnatish (`POST /api/v1/owner/pos-pin/`).
+4. Backup cron sozlash: `scripts/db_backup_restore.sh backup --upload-telegram` (`BACKUP_TELEGRAM_BOT_TOKEN`, `BACKUP_TELEGRAM_CHAT_ID`).
 
 ## Muhim qarorlar
 - Standart til: **O'zbek (lotin)** (`uz`), **UZ | RU** almashtirgich bilan; valyuta: butun `so'm` (`tabular-nums`).
