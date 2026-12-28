@@ -168,6 +168,70 @@ class Banner(models.Model):
         return self.title_uz
 
 
+class Bundle(models.Model):
+    """Ready-made combo ("Tayyor to'plam") sold at a fixed bundle price."""
+
+    title_uz = models.CharField(max_length=160)
+    title_ru = models.CharField(max_length=160)
+    desc_uz = models.TextField(blank=True, default="")
+    desc_ru = models.TextField(blank=True, default="")
+    image = models.CharField(max_length=500, blank=True, default="")
+    bundle_price = models.PositiveIntegerField()
+    is_active = models.BooleanField(default=True, db_index=True)
+    sort_order = models.PositiveSmallIntegerField(default=0, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "catalog_bundles"
+        ordering = ["sort_order", "id"]
+
+    def save(self, *args, **kwargs):
+        from .services import invalidate_bundles_cache
+
+        super().save(*args, **kwargs)
+        invalidate_bundles_cache()
+
+    def delete(self, *args, **kwargs):
+        from .services import invalidate_bundles_cache
+
+        result = super().delete(*args, **kwargs)
+        invalidate_bundles_cache()
+        return result
+
+    def __str__(self) -> str:
+        return self.title_uz
+
+
+class BundleItem(models.Model):
+    bundle = models.ForeignKey(Bundle, on_delete=models.CASCADE, related_name="items")
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="bundle_items")
+    quantity = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        db_table = "catalog_bundle_items"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["bundle", "product"], name="uniq_bundle_product"),
+        ]
+
+    def save(self, *args, **kwargs):
+        from .services import invalidate_bundles_cache
+
+        super().save(*args, **kwargs)
+        invalidate_bundles_cache()
+
+    def delete(self, *args, **kwargs):
+        from .services import invalidate_bundles_cache
+
+        result = super().delete(*args, **kwargs)
+        invalidate_bundles_cache()
+        return result
+
+    def __str__(self) -> str:
+        return f"{self.bundle_id}:{self.product_id} x{self.quantity}"
+
+
 from django.db.models.signals import post_delete, post_save  # noqa: E402
 from django.dispatch import receiver  # noqa: E402
 
@@ -177,3 +241,11 @@ def _clear_banners_cache_signal(sender, **kwargs):
     from .services import invalidate_banners_cache
 
     invalidate_banners_cache()
+
+
+@receiver([post_save, post_delete], sender=Bundle)
+@receiver([post_save, post_delete], sender=BundleItem)
+def _clear_bundles_cache_signal(sender, **kwargs):
+    from .services import invalidate_bundles_cache
+
+    invalidate_bundles_cache()

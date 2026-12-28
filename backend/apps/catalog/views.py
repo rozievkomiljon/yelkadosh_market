@@ -18,13 +18,15 @@ from .media_utils import (
     WEBP_QUALITY,
     save_optimized_webp,
 )
-from .models import Banner, Category, Favorite, Product, StockBatch
+from .models import Banner, Bundle, Category, Favorite, Product, StockBatch
 from .serializers import (
     AdminProductUpdateSerializer,
     AdminStockBatchCreateSerializer,
     BannerReorderSerializer,
     BannerSerializer,
     BannerWriteSerializer,
+    BundleAdminSerializer,
+    BundleWriteSerializer,
     CategorySerializer,
     ProductImageUploadSerializer,
     ProductSerializer,
@@ -35,6 +37,7 @@ from .services import (
     annotate_products_queryset,
     apply_product_filters,
     get_active_banners_serialized,
+    get_active_bundles_serialized,
     invalidate_banners_cache,
 )
 
@@ -478,3 +481,95 @@ class AdminProductImageUploadView(APIView):
             Product.objects.filter(pk=pk).select_related("category")
         ).first()
         return Response(ProductSerializer(annotated, context={"request": request}).data)
+
+
+def _bundle_snapshot(bundle: Bundle) -> dict:
+    return {
+        "title_uz": bundle.title_uz,
+        "bundle_price": bundle.bundle_price,
+        "is_active": bundle.is_active,
+        "sort_order": bundle.sort_order,
+        "items": [
+            {"product_id": item.product_id, "quantity": item.quantity}
+            for item in bundle.items.all()
+        ],
+    }
+
+
+class BundleListView(APIView):
+    """Public ready-made combos with live stock availability (structure cached 120s)."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(get_active_bundles_serialized())
+
+
+class AdminBundleListCreateView(APIView):
+    permission_classes = [IsStaffOrOwner]
+
+    def get(self, request):
+        qs = Bundle.objects.prefetch_related("items__product").order_by("sort_order", "id")
+        return Response(BundleAdminSerializer(qs, many=True).data)
+
+    def post(self, request):
+        serializer = BundleWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = (serializer.validated_data.get("reason") or "").strip()
+        bundle = serializer.save()
+        log_audit(
+            actor=request.user,
+            action="bundle_created",
+            entity_type="bundle",
+            entity_id=bundle.id,
+            old_value=None,
+            new_value=_bundle_snapshot(bundle),
+            reason=reason or f"Yangi tayyor to'plam qo'shildi: {bundle.title_uz}",
+        )
+        return Response(BundleAdminSerializer(bundle).data, status=status.HTTP_201_CREATED)
+
+
+class AdminBundleDetailView(APIView):
+    permission_classes = [IsStaffOrOwner]
+
+    def patch(self, request, pk: int):
+        serializer = BundleWriteSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        reason = (serializer.validated_data.get("reason") or "").strip()
+
+        with transaction.atomic():
+            bundle = Bundle.objects.select_for_update().prefetch_related("items").filter(pk=pk).first()
+            if not bundle:
+                raise LocalizedNotFound(tr("To'plam topilmadi.", "Набор не найден."))
+            old_snapshot = _bundle_snapshot(bundle)
+            bundle = serializer.update(bundle, serializer.validated_data)
+            log_audit(
+                actor=request.user,
+                action="bundle_updated",
+                entity_type="bundle",
+                entity_id=bundle.id,
+                old_value=old_snapshot,
+                new_value=_bundle_snapshot(bundle),
+                reason=reason or f"To'plam yangilandi: {bundle.title_uz}",
+            )
+        return Response(BundleAdminSerializer(bundle).data)
+
+    def delete(self, request, pk: int):
+        with transaction.atomic():
+            bundle = Bundle.objects.select_for_update().prefetch_related("items").filter(pk=pk).first()
+            if not bundle:
+                raise LocalizedNotFound(tr("To'plam topilmadi.", "Набор не найден."))
+            old_snapshot = _bundle_snapshot(bundle)
+            bundle_id = bundle.id
+            bundle_title = bundle.title_uz
+            bundle.delete()
+            log_audit(
+                actor=request.user,
+                action="bundle_deleted",
+                entity_type="bundle",
+                entity_id=bundle_id,
+                old_value=old_snapshot,
+                new_value=None,
+                reason=f"To'plam o'chirildi: {bundle_title}",
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)

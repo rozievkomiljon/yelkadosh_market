@@ -19,6 +19,7 @@ import { useI18n } from '../i18n';
 import { usePageMeta } from '../lib/seo';
 import { Badge, Button, ProductCardSkeleton } from '../components/ui';
 import {
+  BundlesSection,
   HeroBannerCarousel,
   ProductCard,
   ProductDetailModal,
@@ -284,6 +285,9 @@ export const HomePage: React.FC = () => {
               ))}
         </div>
       </section>
+
+      {/* Ready-made combos (Tayyor to'plamlar) */}
+      <BundlesSection />
 
       {/* Dark Slate Telegram Automation Banner */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

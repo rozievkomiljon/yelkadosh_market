@@ -48,6 +48,48 @@ export interface BannerPayload {
   reason?: string;
 }
 
+export interface BundleItem {
+  product_id: number;
+  slug: string;
+  name_uz: string;
+  name_ru: string;
+  unit: string;
+  price: number;
+  image: string | null;
+  quantity: number;
+  available_stock: number;
+  line_total: number;
+}
+
+export interface Bundle {
+  id: number;
+  title_uz: string;
+  title_ru: string;
+  desc_uz: string;
+  desc_ru: string;
+  image: string | null;
+  bundle_price: number;
+  sort_order: number;
+  is_active: boolean;
+  items: BundleItem[];
+  original_total: number;
+  savings_amount: number;
+  is_available: boolean;
+}
+
+export interface BundlePayload {
+  title_uz: string;
+  title_ru: string;
+  desc_uz?: string;
+  desc_ru?: string;
+  image?: string;
+  bundle_price: number;
+  is_active?: boolean;
+  sort_order?: number;
+  items: Array<{ product_id: number; quantity: number }>;
+  reason?: string;
+}
+
 export interface User {
   id: number;
   phone: string;

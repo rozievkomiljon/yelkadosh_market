@@ -6,6 +6,8 @@ import type {
   AuthResponse,
   Banner,
   BannerPayload,
+  Bundle,
+  BundlePayload,
   CashbackSummary,
   CashbackTransaction,
   CashShift,
@@ -920,6 +922,25 @@ export const api = {
       body: form,
     });
     return normalizeProduct(data);
+  },
+
+  // Bundles (Tayyor to'plamlar) — public + admin CRUD
+  async getBundles(): Promise<Bundle[]> {
+    const data = await request<unknown>('/bundles/', { auth: false });
+    return unwrapList<Bundle>(data);
+  },
+  async getAdminBundles(): Promise<Bundle[]> {
+    const data = await request<unknown>('/admin/bundles/');
+    return unwrapList<Bundle>(data);
+  },
+  createBundle(payload: BundlePayload): Promise<Bundle> {
+    return request<Bundle>('/admin/bundles/', { method: 'POST', body: payload });
+  },
+  updateBundle(id: number, payload: Partial<BundlePayload>): Promise<Bundle> {
+    return request<Bundle>(`/admin/bundles/${id}/`, { method: 'PATCH', body: payload });
+  },
+  deleteBundle(id: number): Promise<void> {
+    return request<void>(`/admin/bundles/${id}/`, { method: 'DELETE' });
   },
 };
 

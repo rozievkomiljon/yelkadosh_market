@@ -7,7 +7,7 @@ import { useI18n } from '../i18n';
 import { usePageMeta } from '../lib/seo';
 import { useToast } from '../lib/toast';
 import { Badge, ProductCardSkeleton } from '../components/ui';
-import { ProductCard, ProductDetailModal } from '../components/domain';
+import { BundlesSection, ProductCard, ProductDetailModal } from '../components/domain';
 
 function useWeeklyCountdown(): { days: number; hours: number; mins: number; secs: number } {
   const computeRemaining = () => {
@@ -127,6 +127,9 @@ export const PromosPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* Ready-made combos (Tayyor to'plamlar) */}
+      <BundlesSection />
 
       {/* Dark Flash Sale Section */}
       <section className="rounded-3xl bg-brand-ink p-5 text-white shadow-card sm:p-8">
