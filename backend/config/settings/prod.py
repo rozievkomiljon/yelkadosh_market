@@ -20,3 +20,22 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
 SECURE_HSTS_PRELOAD = False
 
 CELERY_TASK_ALWAYS_EAGER = False
+
+# Optional error tracking: strictly gated on a non-empty SENTRY_DSN and safe
+# when sentry-sdk is not installed.
+SENTRY_DSN = os.getenv("SENTRY_DSN", "").strip()  # noqa: F405
+if SENTRY_DSN:
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.celery import CeleryIntegration
+        from sentry_sdk.integrations.django import DjangoIntegration
+    except ImportError:
+        pass
+    else:
+        sentry_sdk.init(
+            dsn=SENTRY_DSN,
+            integrations=[DjangoIntegration(), CeleryIntegration()],
+            environment=os.getenv("SENTRY_ENVIRONMENT", "production"),  # noqa: F405
+            traces_sample_rate=float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.0")),  # noqa: F405
+            send_default_pii=False,
+        )

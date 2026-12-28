@@ -218,7 +218,10 @@ CLICK_CHECKOUT_URL = os.getenv("CLICK_CHECKOUT_URL", "https://my.click.uz/servic
 PAYME_MERCHANT_ID = os.getenv("PAYME_MERCHANT_ID", "").strip()
 PAYME_MERCHANT_KEY = os.getenv("PAYME_MERCHANT_KEY", "").strip()
 PAYME_CHECKOUT_URL = os.getenv("PAYME_CHECKOUT_URL", "https://checkout.paycom.uz").strip()
-SMS_PROVIDER = os.getenv("SMS_PROVIDER", "mock")
+SMS_ENABLED = env_bool("SMS_ENABLED", False)
+SMS_PROVIDER = os.getenv("SMS_PROVIDER", "console")
+ESKIZ_EMAIL = os.getenv("ESKIZ_EMAIL", "").strip()
+ESKIZ_PASSWORD = os.getenv("ESKIZ_PASSWORD", "").strip()
 
 CASHBACK_EARN_RATE = 0.03
 LOW_STOCK_THRESHOLD = 5
