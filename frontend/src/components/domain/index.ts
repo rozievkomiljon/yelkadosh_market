@@ -9,3 +9,6 @@ export { Header } from './Header';
 export { Footer } from './Footer';
 export { HeroBannerCarousel } from './HeroBannerCarousel';
 export { QuickTilesStrip } from './QuickTilesStrip';
+export { BundlesSection } from './BundlesSection';
+export { ProductRequestCard } from './ProductRequestCard';
+export { WeeklyCartStrip } from './WeeklyCartStrip';

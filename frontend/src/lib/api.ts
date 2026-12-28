@@ -6,6 +6,8 @@ import type {
   AuthResponse,
   Banner,
   BannerPayload,
+  Bundle,
+  BundlePayload,
   CashbackSummary,
   CashbackTransaction,
   CashShift,
@@ -26,6 +28,11 @@ import type {
   PosTenderMethod,
   Product,
   ProductQueryParams,
+  ProductRequest,
+  ProductRequestCreatePayload,
+  ProductRequestCreateResult,
+  ProductRequestStatus,
+  TopItemsResult,
   PromoValidationRequest,
   PromoValidationResponse,
   ReorderResult,
@@ -920,6 +927,56 @@ export const api = {
       body: form,
     });
     return normalizeProduct(data);
+  },
+
+  // Bundles (Tayyor to'plamlar) — public + admin CRUD
+  async getBundles(): Promise<Bundle[]> {
+    const data = await request<unknown>('/bundles/', { auth: false });
+    return unwrapList<Bundle>(data);
+  },
+  async getAdminBundles(): Promise<Bundle[]> {
+    const data = await request<unknown>('/admin/bundles/');
+    return unwrapList<Bundle>(data);
+  },
+  createBundle(payload: BundlePayload): Promise<Bundle> {
+    return request<Bundle>('/admin/bundles/', { method: 'POST', body: payload });
+  },
+  updateBundle(id: number, payload: Partial<BundlePayload>): Promise<Bundle> {
+    return request<Bundle>(`/admin/bundles/${id}/`, { method: 'PATCH', body: payload });
+  },
+  deleteBundle(id: number): Promise<void> {
+    return request<void>(`/admin/bundles/${id}/`, { method: 'DELETE' });
+  },
+
+  // Product requests (Topilmagan tovarni so'rash) — public submit + admin tracking
+  createProductRequest(payload: ProductRequestCreatePayload): Promise<ProductRequestCreateResult> {
+    return request<ProductRequestCreateResult>('/product-requests/', {
+      method: 'POST',
+      body: payload,
+      auth: false,
+    });
+  },
+  async getAdminProductRequests(status?: ProductRequestStatus | ''): Promise<ProductRequest[]> {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+    const data = await request<unknown>(`/admin/product-requests/${qs}`);
+    return unwrapList<ProductRequest>(data);
+  },
+  updateProductRequest(
+    id: number,
+    payload: { status: ProductRequestStatus; reason?: string },
+  ): Promise<ProductRequest> {
+    return request<ProductRequest>(`/admin/product-requests/${id}/`, { method: 'PATCH', body: payload });
+  },
+
+  // One-tap "Haftalik savatim" — most-ordered in-stock items (falls back to popular essentials)
+  async getTopItems(): Promise<TopItemsResult> {
+    const data = await request<Record<string, unknown>>('/accounts/top-items/');
+    const rawResults = Array.isArray(data.results) ? data.results : [];
+    return {
+      count: Number(data.count ?? rawResults.length),
+      is_fallback: Boolean(data.is_fallback),
+      results: rawResults.map((r) => normalizeProduct(r as Record<string, unknown>)),
+    };
   },
 };
 

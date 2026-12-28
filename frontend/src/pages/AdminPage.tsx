@@ -14,7 +14,9 @@ import {
   ArrowRight,
   BarChart3,
   Clock,
+  Gift,
   Image as ImageIcon,
+  Inbox,
   Kanban,
   Package,
   Phone,
@@ -44,13 +46,16 @@ import {
   getPickupCountdown,
   getQuickDiscountPreview,
 } from '../lib/format';
+import { usePageMeta } from '../lib/seo';
 import { Badge, Button, Modal, Skeleton } from '../components/ui';
 import { ProcurementTab } from '../components/admin/ProcurementTab';
 import { NasiyaTab } from '../components/admin/NasiyaTab';
 import { FinancePnlPanel } from '../components/admin/FinancePnlPanel';
 import { BannersTab } from '../components/admin/BannersTab';
+import { BundlesTab } from '../components/admin/BundlesTab';
+import { RequestsTab } from '../components/admin/RequestsTab';
 
-type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'banners' | 'dashboard';
+type AdminTab = 'kanban' | 'procurement' | 'nasiya' | 'banners' | 'bundles' | 'requests' | 'dashboard';
 type AlertFilter = 'all' | 'expiry' | 'stock';
 type OrderQuickFilter = 'all' | 'today' | 'tomorrow' | 'ready' | 'cash' | 'nasiya';
 
@@ -79,6 +84,7 @@ function summarizeAuditDiff(obj?: Record<string, unknown> | null): string {
 export const AdminPage: React.FC = () => {
   const { isAuthenticated, isStaff, isOwner, isLoading: authLoading, openAuthModal } = useAuth();
   const { locale, t, pick } = useI18n();
+  usePageMeta(`${t.seo.adminTitle} — ${t.brand.name}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -361,6 +367,30 @@ export const AdminPage: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => setTab('bundles')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
+              tab === 'bundles'
+                ? 'bg-brand-ink text-white'
+                : 'text-brand-body hover:text-brand-ink'
+            }`}
+          >
+            <Gift className="h-4 w-4" />
+            <span>{t.admin.tabBundles}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('requests')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
+              tab === 'requests'
+                ? 'bg-brand-ink text-white'
+                : 'text-brand-body hover:text-brand-ink'
+            }`}
+          >
+            <Inbox className="h-4 w-4" />
+            <span>{t.admin.tabRequests}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('procurement')}
             className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors ${
               tab === 'procurement'
@@ -402,6 +432,12 @@ export const AdminPage: React.FC = () => {
 
       {/* Tab: Banners Manager */}
       {tab === 'banners' && <BannersTab />}
+
+      {/* Tab: Bundles (Tayyor to'plamlar) */}
+      {tab === 'bundles' && <BundlesTab />}
+
+      {/* Tab: Product Requests (Talablar) */}
+      {tab === 'requests' && <RequestsTab />}
 
       {/* Tab: Procurement (Kirim) */}
       {tab === 'procurement' && <ProcurementTab />}

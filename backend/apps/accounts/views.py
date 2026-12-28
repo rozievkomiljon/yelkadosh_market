@@ -2,6 +2,7 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.db.models import Count, Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -18,7 +19,7 @@ from apps.core.exceptions import LocalizedBadRequest
 from apps.core.i18n import tr
 from apps.loyalty.models import CashbackTransaction
 from apps.loyalty.serializers import CashbackTransactionSerializer
-from apps.orders.models import Order
+from apps.orders.models import Order, OrderItem
 from apps.orders.serializers import OrderSerializer
 
 from .models import OTPRequest, User
@@ -279,3 +280,58 @@ class MeOrdersView(APIView):
             .order_by("-created_at", "-id")
         )
         return Response(OrderSerializer(orders, many=True, context={"request": request}).data)
+
+
+class MeTopItemsView(APIView):
+    """One-tap "Haftalik savatim": the customer's most-ordered in-stock products.
+
+    Falls back to popular essentials when the customer has no (in-stock) order history.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        limit = 8
+        rows = (
+            OrderItem.objects.filter(order__user=request.user)
+            .exclude(order__status=Order.Status.CANCELLED)
+            .exclude(product__isnull=True)
+            .values("product_id")
+            .annotate(total_qty=Sum("quantity"), orders_count=Count("order", distinct=True))
+            .order_by("-total_qty", "-orders_count")
+        )
+        ranked_ids = [row["product_id"] for row in rows]
+        products_by_id = {
+            p.id: p
+            for p in annotate_products_queryset(
+                Product.objects.filter(id__in=ranked_ids, is_active=True).select_related("category")
+            )
+        }
+        personal = [
+            products_by_id[pid]
+            for pid in ranked_ids
+            if pid in products_by_id and products_by_id[pid].available_stock > 0
+        ][:limit]
+        is_fallback = not personal
+
+        chosen_ids = {p.id for p in personal}
+        if len(personal) < limit:
+            popular = annotate_products_queryset(
+                Product.objects.filter(is_active=True, is_popular=True)
+                .exclude(id__in=chosen_ids)
+                .select_related("category")
+            )
+            for product in popular:
+                if len(personal) >= limit:
+                    break
+                if product.available_stock > 0:
+                    personal.append(product)
+                    chosen_ids.add(product.id)
+
+        return Response(
+            {
+                "count": len(personal),
+                "is_fallback": is_fallback,
+                "results": ProductSerializer(personal, many=True, context={"request": request}).data,
+            }
+        )

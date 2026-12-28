@@ -4,9 +4,10 @@ import { Check, Copy, Flame, Tag, Zap } from 'lucide-react';
 import type { Product } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useToast } from '../lib/toast';
 import { Badge, ProductCardSkeleton } from '../components/ui';
-import { ProductCard, ProductDetailModal } from '../components/domain';
+import { BundlesSection, ProductCard, ProductDetailModal } from '../components/domain';
 
 function useWeeklyCountdown(): { days: number; hours: number; mins: number; secs: number } {
   const computeRemaining = () => {
@@ -35,6 +36,7 @@ function useWeeklyCountdown(): { days: number; hours: number; mins: number; secs
 
 export const PromosPage: React.FC = () => {
   const { t } = useI18n();
+  usePageMeta(`${t.seo.promosTitle} — ${t.brand.name}`, t.seo.promosDescription);
   const { showToast } = useToast();
   const countdown = useWeeklyCountdown();
   const [copied, setCopied] = useState(false);
@@ -125,6 +127,9 @@ export const PromosPage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* Ready-made combos (Tayyor to'plamlar) */}
+      <BundlesSection />
 
       {/* Dark Flash Sale Section */}
       <section className="rounded-3xl bg-brand-ink p-5 text-white shadow-card sm:p-8">

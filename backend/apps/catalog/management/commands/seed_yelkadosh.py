@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
-from apps.catalog.models import Banner, Category, Product, StockBatch
+from apps.catalog.models import Banner, Bundle, BundleItem, Category, Product, StockBatch
 from apps.loyalty.models import CashbackTransaction, PromoCode
 from apps.loyalty.services import get_cashback_balance, record_cashback_transaction
 from apps.orders.models import Order, OrderItem, OrderSequence, PickupSlot
@@ -344,6 +344,38 @@ PRODUCTS_DATA = [
         "theme": ("#FFFBEB", "#FFEDD5", "#9A3412", "🍬"),
         "batches": [(12, 60, 17000)],
     },
+    {
+        "slug": "tuxum-oq-10-dona",
+        "category": "sut-mahsulotlari",
+        "name_uz": "Tuxum oq (10 dona)",
+        "name_ru": "Яйца белые (10 шт)",
+        "desc_uz": "Yangi fermadan oq tuxumlar, nonushta va pishiriqlar uchun. Har biri sinchkovlik bilan saralangan.",
+        "desc_ru": "Свежие белые яйца с фермы для завтраков и выпечки. Каждое тщательно отобрано.",
+        "unit": "dona",
+        "price": 18000,
+        "old_price": None,
+        "is_flash_sale": False,
+        "is_popular": True,
+        "nutrition": {"calories": 155, "protein": 13.0, "fat": 11.0, "carbs": 1.1},
+        "theme": ("#FFFBEB", "#FEF3C7", "#B45309", "🥚"),
+        "batches": [(24, 6, 13000)],
+    },
+    {
+        "slug": "lazer-guruch-1kg",
+        "category": "baqqollik",
+        "name_uz": "Lazer guruch (1 kg)",
+        "name_ru": "Рис Лазер (1 кг)",
+        "desc_uz": "Osh uchun maxsus Lazer navli guruch. Donasi uzun, pishganda sochilma-sochil bo'ladi.",
+        "desc_ru": "Рис сорта Лазер для плова. Длинное зерно, при варке остаётся рассыпчатым.",
+        "unit": "kg",
+        "price": 22000,
+        "old_price": 26000,
+        "is_flash_sale": False,
+        "is_popular": True,
+        "nutrition": {"calories": 360, "protein": 7.0, "fat": 0.6, "carbs": 79.0},
+        "theme": ("#F0FDF4", "#ECFDF5", "#15803D", "🍚"),
+        "batches": [(30, 180, 16000)],
+    },
 ]
 
 def _render_banner_svg(label: str, headline: str, accent: str, secondary: str, badge: str, emoji: str, dark: bool = False) -> str:
@@ -420,6 +452,40 @@ BANNERS_DATA = [
         "sort_order": 3,
         "slug": "keshbek-3-foiz",
         "svg": ("Keyingi xaridlarda ishlating", "3% Keshbek VIP", "#1E293B", "#16A34A", "BONUS DASTURI", "🎁", True),
+    },
+]
+
+
+BUNDLES_DATA = [
+    {
+        "title_uz": "Nonushta to'plami",
+        "title_ru": "Набор «Завтрак»",
+        "desc_uz": "Bir stakan sut, 10 ta tuxum va 2 ta issiq non — oilaviy nonushta uchun tayyor yechim.",
+        "desc_ru": "Молоко, 10 яиц и 2 лепёшки — готовое решение для семейного завтрака.",
+        "bundle_price": 37000,
+        "sort_order": 1,
+        "slug": "nonushta-toplami",
+        "theme": ("#EFF6FF", "#ECFDF5", "#1D4ED8", "🧺"),
+        "items": [
+            {"slug": "musaffo-sut-1l", "quantity": 1},
+            {"slug": "tuxum-oq-10-dona", "quantity": 1},
+            {"slug": "samarqand-non-issiq", "quantity": 2},
+        ],
+    },
+    {
+        "title_uz": "Osh to'plami",
+        "title_ru": "Набор «Плов»",
+        "desc_uz": "2 kg Lazer guruch, 1 L yog' va 1 kg pomidor — mazali osh uchun asosiy mahsulotlar.",
+        "desc_ru": "2 кг риса Лазер, 1 л масла и 1 кг помидоров — основа для вкусного плова.",
+        "bundle_price": 75000,
+        "sort_order": 2,
+        "slug": "osh-toplami",
+        "theme": ("#FFFBEB", "#FEF3C7", "#D97706", "🍲"),
+        "items": [
+            {"slug": "lazer-guruch-1kg", "quantity": 2},
+            {"slug": "kungaboqar-yogi-1l", "quantity": 1},
+            {"slug": "toshkent-pomidor-qizil", "quantity": 1},
+        ],
     },
 ]
 
@@ -568,6 +634,47 @@ class Command(BaseCommand):
                         "is_active": True,
                     },
                 )
+
+            # 2d. Ready-made combos (Tayyor to'plamlar, idempotent)
+            bundle_svg_dir = Path(settings.BASE_DIR) / "static" / "catalog" / "bundles"
+            bundle_svg_dir.mkdir(parents=True, exist_ok=True)
+            for bdata in BUNDLES_DATA:
+                svg_path = bundle_svg_dir / f"{bdata['slug']}.svg"
+                if not svg_path.exists():
+                    bg_start, bg_end, accent, emoji = bdata["theme"]
+                    svg_path.write_text(
+                        _render_product_svg(
+                            bdata["title_uz"],
+                            f"{bdata['bundle_price']:,}".replace(",", " ") + " so'm / to'plam",
+                            bg_start,
+                            bg_end,
+                            accent,
+                            emoji,
+                        ),
+                        encoding="utf-8",
+                    )
+                img_url = f"/static/catalog/bundles/{bdata['slug']}.svg"
+                bundle, _ = Bundle.objects.get_or_create(
+                    title_uz=bdata["title_uz"],
+                    defaults={
+                        "title_ru": bdata["title_ru"],
+                        "desc_uz": bdata["desc_uz"],
+                        "desc_ru": bdata["desc_ru"],
+                        "image": img_url,
+                        "bundle_price": bdata["bundle_price"],
+                        "sort_order": bdata["sort_order"],
+                        "is_active": True,
+                    },
+                )
+                for item in bdata["items"]:
+                    product = products_by_slug.get(item["slug"])
+                    if product is None:
+                        continue
+                    BundleItem.objects.get_or_create(
+                        bundle=bundle,
+                        product=product,
+                        defaults={"quantity": item["quantity"]},
+                    )
 
             # 3. Pickup Slots
             slots_by_code = {}
@@ -837,6 +944,7 @@ class Command(BaseCommand):
                 f"Seed complete: {Category.objects.count()} categories, "
                 f"{Product.objects.count()} products, "
                 f"{Banner.objects.count()} banners, "
+                f"{Bundle.objects.count()} bundles, "
                 f"{StockBatch.objects.count()} stock batches, "
                 f"{PickupSlot.objects.count()} slots, "
                 f"{Order.objects.count()} orders, "

@@ -172,6 +172,7 @@ REST_FRAMEWORK = {
         "promo_validate": os.getenv("THROTTLE_PROMO_RATE", "20/min"),
         "order_create": os.getenv("THROTTLE_ORDER_CREATE_RATE", "20/min"),
         "payment_webhook": os.getenv("THROTTLE_WEBHOOK_RATE", "120/min"),
+        "product_request": os.getenv("THROTTLE_PRODUCT_REQUEST_RATE", "5/min"),
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "apps.core.exceptions.localized_exception_handler",
@@ -217,7 +218,10 @@ CLICK_CHECKOUT_URL = os.getenv("CLICK_CHECKOUT_URL", "https://my.click.uz/servic
 PAYME_MERCHANT_ID = os.getenv("PAYME_MERCHANT_ID", "").strip()
 PAYME_MERCHANT_KEY = os.getenv("PAYME_MERCHANT_KEY", "").strip()
 PAYME_CHECKOUT_URL = os.getenv("PAYME_CHECKOUT_URL", "https://checkout.paycom.uz").strip()
-SMS_PROVIDER = os.getenv("SMS_PROVIDER", "mock")
+SMS_ENABLED = env_bool("SMS_ENABLED", False)
+SMS_PROVIDER = os.getenv("SMS_PROVIDER", "console")
+ESKIZ_EMAIL = os.getenv("ESKIZ_EMAIL", "").strip()
+ESKIZ_PASSWORD = os.getenv("ESKIZ_PASSWORD", "").strip()
 
 CASHBACK_EARN_RATE = 0.03
 LOW_STOCK_THRESHOLD = 5

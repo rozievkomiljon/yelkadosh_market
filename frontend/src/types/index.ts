@@ -48,6 +48,82 @@ export interface BannerPayload {
   reason?: string;
 }
 
+export interface BundleItem {
+  product_id: number;
+  slug: string;
+  name_uz: string;
+  name_ru: string;
+  unit: string;
+  price: number;
+  image: string | null;
+  quantity: number;
+  available_stock: number;
+  line_total: number;
+}
+
+export interface Bundle {
+  id: number;
+  title_uz: string;
+  title_ru: string;
+  desc_uz: string;
+  desc_ru: string;
+  image: string | null;
+  bundle_price: number;
+  sort_order: number;
+  is_active: boolean;
+  items: BundleItem[];
+  original_total: number;
+  savings_amount: number;
+  is_available: boolean;
+}
+
+export interface BundlePayload {
+  title_uz: string;
+  title_ru: string;
+  desc_uz?: string;
+  desc_ru?: string;
+  image?: string;
+  bundle_price: number;
+  is_active?: boolean;
+  sort_order?: number;
+  items: Array<{ product_id: number; quantity: number }>;
+  reason?: string;
+}
+
+export type ProductRequestStatus = 'new' | 'ordered' | 'stocked';
+
+export interface ProductRequest {
+  id: number;
+  query_text: string;
+  customer_phone: string;
+  customer_name: string;
+  status: ProductRequestStatus;
+  count: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ProductRequestCreatePayload {
+  query_text: string;
+  customer_phone?: string;
+  customer_name?: string;
+}
+
+export interface ProductRequestCreateResult {
+  id: number;
+  query_text: string;
+  count: number;
+  status: ProductRequestStatus;
+  created: boolean;
+  detail: string;
+}
+
+export interface TopItemsResult {
+  count: number;
+  is_fallback: boolean;
+  results: Product[];
+}
+
 export interface User {
   id: number;
   phone: string;

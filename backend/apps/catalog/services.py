@@ -6,10 +6,116 @@ from django.utils.dateparse import parse_datetime
 
 BANNERS_CACHE_KEY = "catalog:active_banners:v1"
 BANNERS_CACHE_TTL = 120
+BUNDLES_CACHE_KEY = "catalog:active_bundles:v1"
+BUNDLES_CACHE_TTL = 120
 
 
 def invalidate_banners_cache() -> None:
     cache.delete(BANNERS_CACHE_KEY)
+
+
+def invalidate_bundles_cache() -> None:
+    cache.delete(BUNDLES_CACHE_KEY)
+
+
+def _get_bundles_structure() -> list[dict]:
+    """Cached static bundle structure (titles, bundle price, component ids/quantities)."""
+    from .models import Bundle
+
+    cached = cache.get(BUNDLES_CACHE_KEY)
+    if cached is None:
+        qs = (
+            Bundle.objects.filter(is_active=True)
+            .prefetch_related("items")
+            .order_by("sort_order", "id")
+        )
+        cached = [
+            {
+                "id": bundle.id,
+                "title_uz": bundle.title_uz,
+                "title_ru": bundle.title_ru,
+                "desc_uz": bundle.desc_uz,
+                "desc_ru": bundle.desc_ru,
+                "image": bundle.image,
+                "bundle_price": bundle.bundle_price,
+                "sort_order": bundle.sort_order,
+                "items": [
+                    {"product_id": item.product_id, "quantity": item.quantity}
+                    for item in bundle.items.all()
+                ],
+            }
+            for bundle in qs
+        ]
+        cache.set(BUNDLES_CACHE_KEY, cached, timeout=BUNDLES_CACHE_TTL)
+    return cached
+
+
+def get_active_bundles_serialized() -> list[dict]:
+    """Active bundles with live FEFO stock, original totals and savings computed per request.
+
+    The bundle structure is cached for 120s (invalidated on save/delete), but stock
+    availability and prices are always read live so `is_available` never goes stale.
+    """
+    from .models import Product
+
+    structure = _get_bundles_structure()
+    product_ids = {item["product_id"] for bundle in structure for item in bundle["items"]}
+    products = {
+        p.id: p
+        for p in annotate_products_queryset(
+            Product.objects.filter(id__in=product_ids, is_active=True)
+        )
+    }
+
+    result: list[dict] = []
+    for bundle in structure:
+        items: list[dict] = []
+        original_total = 0
+        available = True
+        for entry in bundle["items"]:
+            product = products.get(entry["product_id"])
+            if product is None:
+                available = False
+                continue
+            stock = product.available_stock
+            line_total = product.price * entry["quantity"]
+            original_total += line_total
+            if stock < entry["quantity"]:
+                available = False
+            items.append(
+                {
+                    "product_id": product.id,
+                    "slug": product.slug,
+                    "name_uz": product.name_uz,
+                    "name_ru": product.name_ru,
+                    "unit": product.unit,
+                    "price": product.price,
+                    "image": product.image_url or None,
+                    "quantity": entry["quantity"],
+                    "available_stock": stock,
+                    "line_total": line_total,
+                }
+            )
+        if len(items) != len(bundle["items"]) or not items:
+            available = False
+        result.append(
+            {
+                "id": bundle["id"],
+                "title_uz": bundle["title_uz"],
+                "title_ru": bundle["title_ru"],
+                "desc_uz": bundle["desc_uz"],
+                "desc_ru": bundle["desc_ru"],
+                "image": bundle["image"] or None,
+                "bundle_price": bundle["bundle_price"],
+                "sort_order": bundle["sort_order"],
+                "is_active": True,
+                "items": items,
+                "original_total": original_total,
+                "savings_amount": max(0, original_total - bundle["bundle_price"]),
+                "is_available": available,
+            }
+        )
+    return result
 
 
 def get_active_banners_serialized() -> list[dict]:

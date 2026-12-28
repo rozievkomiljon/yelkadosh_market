@@ -16,16 +16,20 @@ import {
 import type { Product } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { Badge, Button, ProductCardSkeleton } from '../components/ui';
 import {
+  BundlesSection,
   HeroBannerCarousel,
   ProductCard,
   ProductDetailModal,
   QuickTilesStrip,
+  WeeklyCartStrip,
 } from '../components/domain';
 
 export const HomePage: React.FC = () => {
   const { t, pick } = useI18n();
+  usePageMeta(`${t.seo.homeTitle} — ${t.brand.name}`, t.seo.homeDescription);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const botUsername = import.meta.env.VITE_BOT_USERNAME || 'yelkadosh_market_bot';
 
@@ -166,6 +170,9 @@ export const HomePage: React.FC = () => {
         </div>
       )}
 
+      {/* One-tap weekly reorder strip (authenticated customers) */}
+      <WeeklyCartStrip />
+
       {/* How it works */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-6 text-center sm:mb-8">
@@ -282,6 +289,9 @@ export const HomePage: React.FC = () => {
               ))}
         </div>
       </section>
+
+      {/* Ready-made combos (Tayyor to'plamlar) */}
+      <BundlesSection />
 
       {/* Dark Slate Telegram Automation Banner */}
       <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

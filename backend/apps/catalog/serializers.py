@@ -1,10 +1,11 @@
 import re
 
+from django.db import transaction
 from rest_framework import serializers
 
 from apps.core.i18n import tr
 
-from .models import Banner, Category, Product, StockBatch
+from .models import Banner, Bundle, BundleItem, Category, Product, ProductRequest, StockBatch
 
 HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 
@@ -253,4 +254,173 @@ class BannerReorderSerializer(serializers.Serializer):
 
 class ProductImageUploadSerializer(serializers.Serializer):
     image = serializers.FileField()
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
+
+
+class BundleItemReadSerializer(serializers.ModelSerializer):
+    product_id = serializers.IntegerField(source="product.id", read_only=True)
+    name_uz = serializers.CharField(source="product.name_uz", read_only=True)
+    name_ru = serializers.CharField(source="product.name_ru", read_only=True)
+    unit = serializers.CharField(source="product.unit", read_only=True)
+    price = serializers.IntegerField(source="product.price", read_only=True)
+
+    class Meta:
+        model = BundleItem
+        fields = ("id", "product_id", "name_uz", "name_ru", "unit", "price", "quantity")
+
+
+class BundleAdminSerializer(serializers.ModelSerializer):
+    items = BundleItemReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Bundle
+        fields = (
+            "id",
+            "title_uz",
+            "title_ru",
+            "desc_uz",
+            "desc_ru",
+            "image",
+            "bundle_price",
+            "is_active",
+            "sort_order",
+            "items",
+            "created_at",
+            "updated_at",
+        )
+
+
+class BundleItemWriteSerializer(serializers.Serializer):
+    product_id = serializers.IntegerField(min_value=1)
+    quantity = serializers.IntegerField(min_value=1, max_value=100)
+
+
+class BundleWriteSerializer(serializers.Serializer):
+    title_uz = serializers.CharField(max_length=160)
+    title_ru = serializers.CharField(max_length=160)
+    desc_uz = serializers.CharField(required=False, allow_blank=True, default="")
+    desc_ru = serializers.CharField(required=False, allow_blank=True, default="")
+    image = serializers.CharField(required=False, allow_blank=True, max_length=500, default="")
+    bundle_price = serializers.IntegerField(min_value=0)
+    is_active = serializers.BooleanField(required=False, default=True)
+    sort_order = serializers.IntegerField(required=False, min_value=0, default=0)
+    items = BundleItemWriteSerializer(many=True)
+    reason = serializers.CharField(max_length=500, write_only=True, required=False, allow_blank=True, default="")
+
+    def validate_items(self, items):
+        if not items:
+            raise serializers.ValidationError(
+                tr(
+                    "To'plamda kamida bitta mahsulot bo'lishi kerak.",
+                    "В наборе должен быть хотя бы один товар.",
+                )
+            )
+        seen: set[int] = set()
+        for entry in items:
+            pid = entry["product_id"]
+            if pid in seen:
+                raise serializers.ValidationError(
+                    tr(
+                        "Bir mahsulot to'plamda takrorlanmasligi kerak.",
+                        "Товар не должен повторяться в наборе.",
+                    )
+                )
+            seen.add(pid)
+        existing = set(
+            Product.objects.filter(id__in=seen, is_active=True).values_list("id", flat=True)
+        )
+        if existing != seen:
+            raise serializers.ValidationError(
+                tr(
+                    "Ba'zi mahsulotlar topilmadi yoki faol emas.",
+                    "Некоторые товары не найдены или неактивны.",
+                )
+            )
+        return items
+
+    def create(self, validated_data):
+        from .services import invalidate_bundles_cache
+
+        items = validated_data.pop("items")
+        validated_data.pop("reason", None)
+        with transaction.atomic():
+            bundle = Bundle.objects.create(**validated_data)
+            BundleItem.objects.bulk_create(
+                [
+                    BundleItem(bundle=bundle, product_id=e["product_id"], quantity=e["quantity"])
+                    for e in items
+                ]
+            )
+            invalidate_bundles_cache()
+        return bundle
+
+    def update(self, instance, validated_data):
+        from .services import invalidate_bundles_cache
+
+        items = validated_data.pop("items", None)
+        validated_data.pop("reason", None)
+        with transaction.atomic():
+            for field, value in validated_data.items():
+                setattr(instance, field, value)
+            instance.save()
+            if items is not None:
+                instance.items.all().delete()
+                BundleItem.objects.bulk_create(
+                    [
+                        BundleItem(bundle=instance, product_id=e["product_id"], quantity=e["quantity"])
+                        for e in items
+                    ]
+                )
+            invalidate_bundles_cache()
+        return instance
+
+
+class ProductRequestCreateSerializer(serializers.Serializer):
+    query_text = serializers.CharField(max_length=200)
+    customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=32, default="")
+    customer_name = serializers.CharField(required=False, allow_blank=True, max_length=150, default="")
+
+    def validate_query_text(self, value: str) -> str:
+        # Strip control characters and collapse whitespace to keep alerts & grouping clean.
+        cleaned = re.sub(r"[\x00-\x1f\x7f]", " ", value or "")
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if len(cleaned) < 2:
+            raise serializers.ValidationError(
+                tr("Kamida 2 ta belgi kiriting.", "Введите хотя бы 2 символа.")
+            )
+        return cleaned[:200]
+
+    def validate_customer_phone(self, value: str) -> str:
+        from apps.core.utils import normalize_phone
+
+        clean = (value or "").strip()
+        return normalize_phone(clean) if clean else ""
+
+
+class ProductRequestAdminSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProductRequest
+        fields = (
+            "id",
+            "query_text",
+            "customer_phone",
+            "customer_name",
+            "status",
+            "count",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "query_text",
+            "customer_phone",
+            "customer_name",
+            "count",
+            "created_at",
+            "updated_at",
+        )
+
+
+class ProductRequestStatusSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=ProductRequest.Status.choices)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")

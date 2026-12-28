@@ -16,17 +16,19 @@ import type { CashbackTransaction, Order, Product } from '../types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useToast } from '../lib/toast';
 import { api, ApiError } from '../lib/api';
 import { formatDateTimeUz, formatSom } from '../lib/format';
 import { Badge, Button, QrCard, Skeleton } from '../components/ui';
-import { LanguageSwitcher, ProductCard } from '../components/domain';
+import { LanguageSwitcher, ProductCard, WeeklyCartStrip } from '../components/domain';
 
 type ProfileTab = 'active' | 'history' | 'cashback' | 'favorites' | 'settings';
 
 export const ProfilePage: React.FC = () => {
   const { user, isAuthenticated, isLoading: authLoading, openAuthModal, logout, refreshMe } = useAuth();
   const { locale, t } = useI18n();
+  usePageMeta(`${t.seo.profileTitle} — ${t.brand.name}`, t.seo.profileDescription);
   const { loadReorderItems } = useCart();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -208,6 +210,9 @@ export const ProfilePage: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* One-tap weekly reorder strip */}
+      <WeeklyCartStrip />
 
       {/* Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">

@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from apps.core.seo import RobotsView, SitemapView
 from apps.core.views import HealthCheckView
 
 api_v1_patterns = [
@@ -22,6 +23,8 @@ api_v1_patterns = [
 ]
 
 urlpatterns = [
+    path("sitemap.xml", SitemapView.as_view(), name="sitemap"),
+    path("robots.txt", RobotsView.as_view(), name="robots"),
     path("django-admin/", admin.site.urls),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),

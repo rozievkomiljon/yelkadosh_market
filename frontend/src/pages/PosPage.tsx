@@ -9,18 +9,29 @@ import {
   PauseCircle,
   PlayCircle,
   Printer,
+  RefreshCw,
   Search,
   ShieldAlert,
   ShoppingBag,
   Trash2,
   Wallet,
+  WifiOff,
 } from 'lucide-react';
 import type { PosSale, PosTenderMethod, Product } from '../types';
 import { useAuth } from '../lib/auth';
 import { useI18n } from '../i18n';
+import { usePageMeta } from '../lib/seo';
 import { useToast } from '../lib/toast';
 import { api, ApiError } from '../lib/api';
 import { formatSom, generateIdempotencyKey } from '../lib/format';
+import {
+  enqueueSale,
+  isNetworkError,
+  loadQueue,
+  syncQueue,
+  type PosSalePayload,
+  type QueuedPosSale,
+} from '../lib/posQueue';
 import { Badge, Button, Modal } from '../components/ui';
 import { LanguageSwitcher } from '../components/domain/LanguageSwitcher';
 import { ThermalReceipt } from '../components/pos/ThermalReceipt';
@@ -55,6 +66,7 @@ function loadHeldCarts(): HeldCart[] {
 export const PosPage: React.FC = () => {
   const { isAuthenticated, isStaff, isOwner, isLoading: authLoading, openAuthModal } = useAuth();
   const { locale, t, pick } = useI18n();
+  usePageMeta(`${t.seo.posTitle} — ${t.brand.name}`);
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -90,6 +102,13 @@ export const PosPage: React.FC = () => {
   const [overrideReason, setOverrideReason] = useState('');
   const [creditAccountId, setCreditAccountId] = useState<string>('');
 
+  // Offline-resilient POS queue
+  const [offlineQueue, setOfflineQueue] = useState<QueuedPosSale[]>(() =>
+    typeof window !== 'undefined' ? loadQueue() : [],
+  );
+  const [isSyncing, setIsSyncing] = useState(false);
+  const syncingRef = useRef(false);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(HELD_STORAGE_KEY, JSON.stringify(heldCarts));
@@ -97,6 +116,42 @@ export const PosPage: React.FC = () => {
       // Ignore storage quota errors
     }
   }, [heldCarts]);
+
+  const handleSyncQueue = useCallback(async () => {
+    if (syncingRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast(t.pos.offlineStillOffline, 'warning');
+      return;
+    }
+    syncingRef.current = true;
+    setIsSyncing(true);
+    try {
+      const result = await syncQueue();
+      setOfflineQueue(result.remaining);
+      if (result.synced > 0) {
+        void queryClient.invalidateQueries({ queryKey: ['pos-current-shift'] });
+        showToast(`${t.pos.offlineSynced}: ${result.synced}`, 'success');
+      }
+      if (result.failed.length > 0) {
+        showToast(result.failed[0].error, 'error');
+      }
+    } finally {
+      syncingRef.current = false;
+      setIsSyncing(false);
+    }
+  }, [queryClient, showToast, t.pos.offlineStillOffline, t.pos.offlineSynced]);
+
+  // Auto-sync when connectivity returns; also attempt once on mount if a queue exists.
+  useEffect(() => {
+    const onOnline = () => {
+      void handleSyncQueue();
+    };
+    window.addEventListener('online', onOnline);
+    if (typeof navigator !== 'undefined' && navigator.onLine && loadQueue().length > 0) {
+      void handleSyncQueue();
+    }
+    return () => window.removeEventListener('online', onOnline);
+  }, [handleSyncQueue]);
 
   const { data: shiftResp, isLoading: shiftLoading } = useQuery({
     queryKey: ['pos-current-shift'],
@@ -228,50 +283,73 @@ export const PosPage: React.FC = () => {
     onError: (err) => showToast(err instanceof ApiError ? err.message : 'Xatolik', 'error'),
   });
 
-  const checkoutMutation = useMutation({
-    mutationFn: () => {
-      const payments: Array<{ method: PosTenderMethod; amount: number; tendered_amount?: number }> = [];
-      if (payMode === 'cash') {
-        payments.push({
-          method: 'cash',
-          amount: total,
-          tendered_amount: Math.max(total, Number(tenderedCash || total)),
-        });
-      } else if (payMode === 'card') {
-        payments.push({ method: 'card', amount: total, tendered_amount: total });
-      } else if (payMode === 'nasiya') {
-        payments.push({ method: 'nasiya', amount: total, tendered_amount: total });
-      } else {
-        const cashAmt = Math.max(0, Number(splitCash || 0));
-        const cardAmt = Math.max(0, Number(splitCard || 0));
-        if (cashAmt > 0) payments.push({ method: 'cash', amount: cashAmt, tendered_amount: cashAmt });
-        if (cardAmt > 0) payments.push({ method: 'card', amount: cardAmt, tendered_amount: cardAmt });
-      }
+  const buildCheckoutArgs = useCallback((): { payload: PosSalePayload; key: string } => {
+    const payments: Array<{ method: PosTenderMethod; amount: number; tendered_amount?: number }> = [];
+    if (payMode === 'cash') {
+      payments.push({
+        method: 'cash',
+        amount: total,
+        tendered_amount: Math.max(total, Number(tenderedCash || total)),
+      });
+    } else if (payMode === 'card') {
+      payments.push({ method: 'card', amount: total, tendered_amount: total });
+    } else if (payMode === 'nasiya') {
+      payments.push({ method: 'nasiya', amount: total, tendered_amount: total });
+    } else {
+      const cashAmt = Math.max(0, Number(splitCash || 0));
+      const cardAmt = Math.max(0, Number(splitCard || 0));
+      if (cashAmt > 0) payments.push({ method: 'cash', amount: cashAmt, tendered_amount: cashAmt });
+      if (cardAmt > 0) payments.push({ method: 'card', amount: cardAmt, tendered_amount: cardAmt });
+    }
 
-      return api.createPosSale(
-        {
-          items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
-          payments,
-          discount_percent: discountPercent,
-          owner_pin: ownerPin.trim(),
-          override_reason: overrideReason.trim(),
-          credit_account_id: payMode === 'nasiya' && creditAccountId ? Number(creditAccountId) : null,
-        },
-        generateIdempotencyKey(),
-      );
-    },
+    return {
+      payload: {
+        items: cart.map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
+        payments,
+        discount_percent: discountPercent,
+        owner_pin: ownerPin.trim(),
+        override_reason: overrideReason.trim(),
+        credit_account_id: payMode === 'nasiya' && creditAccountId ? Number(creditAccountId) : null,
+      },
+      key: generateIdempotencyKey(),
+    };
+  }, [cart, creditAccountId, discountPercent, ownerPin, overrideReason, payMode, splitCard, splitCash, tenderedCash, total]);
+
+  const resetCheckoutForm = useCallback(() => {
+    setPayOpen(false);
+    setCart([]);
+    setDiscountPercent(0);
+    setOwnerPin('');
+    setOverrideReason('');
+    setCreditAccountId('');
+  }, []);
+
+  const checkoutMutation = useMutation({
+    mutationFn: ({ payload, key }: { payload: PosSalePayload; key: string }) =>
+      api.createPosSale(payload, key),
     onSuccess: (sale) => {
-      setPayOpen(false);
+      resetCheckoutForm();
       setReceiptSale(sale);
-      setCart([]);
-      setDiscountPercent(0);
-      setOwnerPin('');
-      setOverrideReason('');
-      setCreditAccountId('');
       void queryClient.invalidateQueries({ queryKey: ['pos-current-shift'] });
       showToast(`${t.pos.receiptTitle}: ${sale.code}`, 'success');
     },
-    onError: (err) => showToast(err instanceof ApiError ? err.message : 'Xatolik', 'error'),
+    onError: (err, { payload, key }) => {
+      if (isNetworkError(err)) {
+        // Connectivity dropped mid-checkout: persist the sale with its Idempotency-Key.
+        const queued: QueuedPosSale = {
+          id: key,
+          queuedAt: new Date().toISOString(),
+          total,
+          payload,
+          attempts: 0,
+        };
+        setOfflineQueue(enqueueSale(queued));
+        resetCheckoutForm();
+        showToast(t.pos.offlineQueued, 'warning');
+        return;
+      }
+      showToast(err instanceof ApiError ? err.message : 'Xatolik', 'error');
+    },
   });
 
   if (authLoading || shiftLoading) {
@@ -327,6 +405,28 @@ export const PosPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {offlineQueue.length > 0 && (
+            <div
+              className="flex items-center gap-2 rounded-xl border border-amber-400/60 bg-amber-500/20 px-3 py-1.5"
+              data-testid="pos-offline-badge"
+            >
+              <WifiOff className="h-4 w-4 text-amber-300" />
+              <span className="text-xs font-bold text-amber-100 tabular-nums">
+                {t.pos.offlineQueue} ({offlineQueue.length} {t.pos.offlineQueueCount})
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-amber-300/60 bg-amber-400/20 text-amber-50 hover:bg-amber-400/30"
+                isLoading={isSyncing}
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void handleSyncQueue()}
+                data-testid="pos-sync-now"
+              >
+                {t.pos.offlineSyncNow}
+              </Button>
+            </div>
+          )}
           <LanguageSwitcher />
           {activeShift ? (
             <Button
@@ -609,7 +709,7 @@ export const PosPage: React.FC = () => {
                 (payMode === 'nasiya' && !creditAccountId) ||
                 (needsOwnerPin && (!ownerPin.trim() || !overrideReason.trim()))
               }
-              onClick={() => checkoutMutation.mutate()}
+              onClick={() => checkoutMutation.mutate(buildCheckoutArgs())}
             >
               {t.pos.completeSale}
             </Button>
